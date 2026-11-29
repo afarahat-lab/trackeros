@@ -19,6 +19,10 @@ function toEmployeeProfile(employee: Employee): EmployeeProfile {
   };
 }
 
+function toDisplayName(employee: Employee): string {
+  return `${employee.firstName} ${employee.lastName}`;
+}
+
 export class EmployeeService implements IEmployeeService {
   constructor(private readonly repository: IEmployeeRepository) {}
 
@@ -68,12 +72,11 @@ export class EmployeeService implements IEmployeeService {
 
   async getEmployeeNamesByIds(ids: string[]): Promise<Map<string, string>> {
     const names = new Map<string, string>();
-    // Dedupe so a repeated id costs one lookup, not one per occurrence; an
-    // unresolvable id stays absent rather than aborting the rest of the batch.
+    // Dedupe so a repeated id costs one lookup, not one per occurrence.
     for (const id of new Set(ids)) {
       const employee = await this.repository.findById(id);
       if (employee) {
-        names.set(id, `${employee.firstName} ${employee.lastName}`);
+        names.set(id, toDisplayName(employee));
       }
     }
     return names;
