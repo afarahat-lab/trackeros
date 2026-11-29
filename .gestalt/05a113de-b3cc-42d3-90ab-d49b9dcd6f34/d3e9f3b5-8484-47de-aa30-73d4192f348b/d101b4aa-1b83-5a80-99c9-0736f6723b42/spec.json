@@ -1,0 +1,185 @@
+{
+  "successCriteria": [
+    {
+      "description": "`IEmployeeService` (src/modules/employee/employee.service.interface.ts) declares `getEmployeeNamesByIds(ids: string[]): Promise<Map<string, string>>` as a REQUIRED member (not optional, no `?`), so every implementer of the interface must satisfy it.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "`EmployeeService` (src/modules/employee/employee.service.ts) implements `getEmployeeNamesByIds` and, for each requested id that resolves to an employee, returns the display name `firstName + ' ' + lastName`; the concatenation appears in the employee module and nowhere else in the repository.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "All four fakes that implement `IEmployeeService` gain a minimal type-satisfying `getEmployeeNamesByIds` member (e.g. `async () => new Map()`) and NOTHING else in those files changes: tests/unit/modules/auth/auth.service.test.ts and tests/unit/modules/employee/employee.routes.test.ts (object literals), tests/unit/modules/balance/balance.service.test.ts and tests/unit/modules/leave/leave.service.test.ts (classes). No new test cases, no changed assertions, no `as unknown as` escape hatch.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The phase compiles on its own: `npm run build` (tsc, strict) succeeds with the new required interface member in place, i.e. no implementer of `IEmployeeService` is left unsatisfied.",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "No repository change: `IEmployeeRepository` and `PgEmployeeRepository` are byte-identical to their pre-phase state (no new method, no new SQL), and `src/modules/employee/index.ts` is unchanged (the interface is already exported through it).",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The helper resolves a whole batch in one call: given a list of ids it returns a single Map covering that batch (the caller makes one call per list, never one call per row), and an empty input list resolves to an empty Map without touching the repository.",
+      "testable": true,
+      "layer": "unit"
+    }
+  ],
+  "constraints": [
+    "Scope of change: exactly two files under `src/` — `src/modules/employee/employee.service.interface.ts` and `src/modules/employee/employee.service.ts` — plus the four forced fake updates in tests/unit/modules/{auth/auth.service.test.ts, employee/employee.routes.test.ts, balance/balance.service.test.ts, leave/leave.service.test.ts}. No other file is created or edited.",
+    "The helper is implemented through the EXISTING `IEmployeeRepository.findById(id, client?)`. No new repository method (no `findByIds`/batch query), no SQL, no direct database access from the service (GP-001).",
+    "The new interface member is REQUIRED, not optional: it must not be declared with `?` or a default implementation, so a future implementer cannot silently omit it.",
+    "The display-name policy (`firstName + ' ' + lastName`) is expressed in the employee module and nowhere else — not in the leave repository's SQL, not in the leave service, not in any other module (binding owner rule 2026-11-29 #4).",
+    "No new tests and no new test files in this sub-phase: the four test files receive only the minimal type-satisfying fake member. Behavioural coverage of the helper and of the leave list wiring belongs to the final sub-phase.",
+    "Read-only seam: the helper opens no transaction, calls no `IUnitOfWork.withTransaction`, and forwards no `PoolClient`; it must not be given a `PoolClient` parameter. `EmployeeService`'s constructor dependency set is unchanged (still only `IEmployeeRepository`).",
+    "Strict TypeScript and the project's `no-any` rule hold: no `any` in the new signature or implementation (use `unknown` with type guards if needed), no implicit any, strict null checks on. The returned Map's value type is `string`.",
+    "No API surface change: no route, controller, endpoint, status code, error envelope, role, token claim or guard is added or altered by this sub-phase.",
+    "No state change, therefore no audit record: the helper is a read, so GP-002 is not engaged and no audit entry is written.",
+    "GP-004: the helper must not log employee names or any other PII; it performs no logging at all."
+  ],
+  "outOfScope": [
+    "Sub-phase 3 — `src/modules/leave/leave.service.ts` list wiring (collecting distinct ids, one helper call, attaching employeeName) and `tests/unit/modules/leave/leave.service.test.ts` behaviour tests. Produced by a sibling sub-phase.",
+    "Sub-phase 2 — leave module: `src/modules/leave/leave.model.ts` (LeaveRequestListItem), `src/modules/leave/leave.repository.ts` (reversal-aware projection), `src/modules/leave/index.ts` (barrel export). Produced by a sibling sub-phase; this sub-phase must not create or edit them and must not be gated on their presence.",
+    "Any change to `IEmployeeRepository` / `PgEmployeeRepository` (no batch/bulk lookup method, no SQL, no migration) and any change to `src/modules/employee/employee.routes.ts` or `employee.model.ts`.",
+    "Any new test file or new test case for the helper, and any coverage requirement for it — unit/integration tests are produced in the final sub-phase. The four test files receive only the minimal fake member.",
+    "The web root (`web/`) in its entirety — the wire type, the display rule, the approvals queue and both pages are other phases.",
+    "Any HTTP surface: no new endpoint, route, controller, status code, error envelope, role, token claim or guard; `GET /leaves` and `GET /leaves/:id` behaviour is unchanged by this sub-phase.",
+    "Any `employees` join or name derivation inside the leave repository's SQL, and any leave-day aggregate/`SUM` — the reversal-exclusion rule and the projection belong to sub-phase 2, and the naming policy is forbidden outside the employee module.",
+    "Audit records, notifications, transactions and unit-of-work changes: the helper is a read, so GP-002 is not engaged and no `IUnitOfWork` wiring is added."
+  ],
+  "ambiguities": [
+    {
+      "description": "Documentation inconsistency in the maintained architecture: `.gestalt/.../architecture/reconciled.json` Phase 1 rationale says the leave repository should \"LEFT JOIN employees ... projecting ... employeeName\", and its `sql_schemas` note says the `employee_id` index \"serves the TR1 join to employees for the display name\". Both contradict the binding owner rule 2026-11-29 #4 and PLAN.md Phase 1 (\"Do NOT join employees\"). Consulted the chief-architect-agent: the binding rule governs — the repository does NOT join employees; the rationale and the sql_schemas note are stale and should be corrected.",
+      "options": [
+        "Binding owner rule #4 governs: no employees join in the leave repository (chief-architect confirmed)",
+        "Follow the reconciled.json rationale and join employees in the repository"
+      ],
+      "impactIfWrong": "medium"
+    },
+    {
+      "description": "Contract for an input id with no matching employee row: does the returned Map omit that id (caller must handle absence), or does the helper throw NotFoundError? Neither PLAN.md nor reconciled.json states it, and `LeaveRequestListItem.employeeName` is typed non-nullable `string`, so the answer decides whether the leave service can ever produce an undefined name.",
+      "options": [
+        "Omit the id from the Map; the caller decides how to render an unresolvable name (no throw)",
+        "Throw NotFoundError for the first unresolvable id (fails the whole list)",
+        "Include the id with an empty string value"
+      ],
+      "impactIfWrong": "medium"
+    },
+    {
+      "description": "File-count tension: the owner clarification requires all four IEmployeeService fakes to be updated in this sub-phase, which puts the change at six files (two source + four test files) against HARNESS.json `planner.maxFilesPerPhase: 5`. The owner decision is binding and explicit, so the four fake updates ride with the interface change; flagging only so a file-count gate does not read it as scope creep.",
+      "options": [
+        "Proceed with six files — the owner decision is binding and the phase must compile on its own",
+        "Split the fake updates into a separate sub-phase (would leave the build red)"
+      ],
+      "impactIfWrong": "low"
+    }
+  ],
+  "entityInvariants": [
+    {
+      "entity": "IEmployeeService",
+      "mustExistOrExtend": true,
+      "invariant": "The interface is the only seam consumers use (reached through `src/modules/employee/index.ts`), and every member is required. Adding a member is therefore a breaking change to every implementer: all four fakes must be updated in the same change so the phase compiles on its own."
+    },
+    {
+      "entity": "Employee",
+      "mustExistOrExtend": false,
+      "invariant": "Read-only projection source. The helper reads existing employee rows only: no column, no migration, no write, no lifecycle transition, no creation or mutation of an Employee. `firstName`/`lastName` are the only fields the naming policy consumes."
+    },
+    {
+      "entity": "EmployeeService",
+      "mustExistOrExtend": true,
+      "invariant": "Every public method is declared on `IEmployeeService` before its implementation, and the class is constructed with exactly one injected `IEmployeeRepository`. The new helper adds no collaborator, no module-level db helper, and no pool import."
+    },
+    {
+      "entity": "LeaveRequestListItem",
+      "mustExistOrExtend": false,
+      "invariant": "`employeeName` is a list-projection concern resolved by the leave service through this employee-owned helper; the leave repository never reads the `employees` table and never derives a name. The field is not carried by the single-request view."
+    }
+  ],
+  "interfaceConstraints": [
+    {
+      "operation": "EmployeeService.getEmployeeNamesByIds — the implementation of the interface member",
+      "authRule": "None — no actor, no role check, no guard; the method is reachable only through the injected IEmployeeService seam.",
+      "idempotent": true,
+      "errorSemantics": "Same contract as the interface member: resolves to a Map, opens no transaction, forwards no PoolClient, introduces no new error class, and does not surface a repository failure as a new typed error."
+    },
+    {
+      "operation": "IEmployeeService.getEmployeeNamesByIds(ids: string[]): Promise<Map<string, string>> — the employee-owned display-name lookup",
+      "authRule": "No authorization of its own: it is an internal service seam with no HTTP surface, no actor parameter and no role branch. The caller's existing RBAC (LeaveService.list's role-scoped visibility) is unchanged and is not re-decided here.",
+      "idempotent": true,
+      "errorSemantics": "Pure read, no new error type and no new status code. An empty input list resolves to an empty Map without touching the repository. It must not throw for a missing employee row (see the open ambiguity on the unknown-id contract) and must not throw for duplicate ids in the input."
+    },
+    {
+      "operation": "The four IEmployeeService fakes' getEmployeeNamesByIds member (auth.service.test.ts, employee.routes.test.ts, balance.service.test.ts, leave.service.test.ts)",
+      "authRule": "None — test doubles.",
+      "idempotent": true,
+      "errorSemantics": "Must satisfy the interface signature exactly (a Promise resolving to a Map<string, string>) with a minimal body, so the file typechecks without an `as unknown as` assertion. It must not be exercised by any existing test in this sub-phase, and no existing assertion may change."
+    }
+  ],
+  "consistencyRequirements": [
+    {
+      "requirement": "Declare the new member on the interface in the same style as the existing members (plain method signature, no optional marker, no default), and implement it in the class with the same `async`/`implements IEmployeeService` shape as the existing methods.",
+      "referencePath": "src/modules/employee/employee.service.interface.ts"
+    },
+    {
+      "requirement": "Read the display name from the existing `Employee` model fields `firstName` and `lastName` (the same fields `toEmployeeProfile` already maps) — do not introduce a new field, a computed column, or a `displayName` property on the entity.",
+      "referencePath": "src/modules/employee/employee.model.ts"
+    },
+    {
+      "requirement": "Implement the helper by reusing the existing `IEmployeeRepository.findById(id, client?)` signature and the existing `EmployeeService` constructor-injected `repository` field — do not add a repository method, a pool import, or a module-level db helper.",
+      "referencePath": "src/modules/employee/employee.repository.interface.ts"
+    },
+    {
+      "requirement": "Match the existing fake style in each test file: object-literal fakes in auth.service.test.ts and employee.routes.test.ts, class fakes in balance.service.test.ts and leave.service.test.ts. Add only the one member, in the same position/style as the sibling members, and leave every other line untouched.",
+      "referencePath": "tests/unit/modules/balance/balance.service.test.ts"
+    },
+    {
+      "requirement": "Keep the module entry point as the only way in: `IEmployeeService` and `EmployeeService` are already exported from the employee module's index, so the leave module's existing `import { IEmployeeService, EmployeeService, PgEmployeeRepository } from '../employee'` keeps working unchanged — add no new export and no new file.",
+      "referencePath": "src/modules/employee/index.ts"
+    },
+    {
+      "requirement": "Follow the module-boundary rule that a module is entered through its index.ts and nothing else, and that the `leave -> employee` dependency edge is the only one used here (no new edge, no import of employee internals).",
+      "referencePath": "docs/ARCHITECTURE.md"
+    },
+    {
+      "requirement": "The consumer already injects `IEmployeeService` as a constructor parameter and calls it for employee data (`getEmployeesByManagerId`, `getEmployeeById`); the new member must be callable through that same injected seam with no change to the leave module's construction or imports.",
+      "referencePath": "src/modules/leave/leave.service.ts"
+    }
+  ],
+  "integrationPoints": [
+    {
+      "target": "src/modules/employee/index.ts",
+      "why": "The module entry point through which the leave module reaches IEmployeeService; the new member must be visible through it without a new export."
+    },
+    {
+      "target": "src/modules/leave/leave.service.ts (LeaveService.list, sub-phase 3)",
+      "why": "The sole intended consumer: it collects the distinct employeeIds from the repository's list rows and calls this helper once to attach employeeName. The helper's signature and Map contract are what that call site is written against."
+    },
+    {
+      "target": "tests/unit/modules/auth/auth.service.test.ts, tests/unit/modules/employee/employee.routes.test.ts, tests/unit/modules/balance/balance.service.test.ts, tests/unit/modules/leave/leave.service.test.ts",
+      "why": "The four IEmployeeService implementers that the required interface member breaks; each needs the minimal member in this sub-phase so the build and the existing suites stay green."
+    },
+    {
+      "target": "src/modules/employee/employee.repository.interface.ts (IEmployeeRepository.findById)",
+      "why": "The only data-access seam the helper may use; it must remain unchanged so no ripple reaches the employee repository tests."
+    }
+  ],
+  "scope": {
+    "affectedDomains": [
+      "employee",
+      "leave"
+    ],
+    "affectedLayers": [
+      "application",
+      "test"
+    ],
+    "isBreakingChange": true,
+    "estimatedComplexity": "small"
+  }
+}
