@@ -66,6 +66,17 @@ export class EmployeeService implements IEmployeeService {
     return toEmployeeProfile(employee);
   }
 
+  async getEmployeeNamesByIds(ids: string[]): Promise<Map<string, string>> {
+    const names = new Map<string, string>();
+    for (const id of ids) {
+      const employee = await this.repository.findById(id);
+      if (employee) {
+        names.set(id, `${employee.firstName} ${employee.lastName}`);
+      }
+    }
+    return names;
+  }
+
   private validate(input: CreateEmployeeInput): void {
     const requiredStrings: Array<[keyof CreateEmployeeInput, string]> = [
       ['employeeNumber', 'employeeNumber'],

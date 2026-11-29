@@ -8,13 +8,20 @@ import {
   LeaveTypeCode,
   UpdateLeaveRequestDto,
 } from '../../shared/types';
-import { CreateLeaveRequestInput, LeaveRequest } from './leave.model';
+import { CreateLeaveRequestInput, LeaveRequest, LeaveRequestListItem } from './leave.model';
+
+/**
+ * The list-row projection: a `LeaveRequestListItem` without the display name.
+ * The name is derived by the employee module (see `IEmployeeService`), so the
+ * leave repository never reads the `employees` table.
+ */
+export type LeaveRequestListRow = Omit<LeaveRequestListItem, 'employeeName'>;
 
 export interface ILeaveRepository {
   create(input: CreateLeaveRequestInput, client?: PoolClient): Promise<LeaveRequest>;
   findById(id: string, client?: PoolClient): Promise<LeaveRequest | null>;
   update(id: string, changes: UpdateLeaveRequestDto, client?: PoolClient): Promise<LeaveRequest>;
-  findByQuery(params: LeaveRequestQueryParams, client?: PoolClient): Promise<LeaveRequest[]>;
+  findByQuery(params: LeaveRequestQueryParams, client?: PoolClient): Promise<LeaveRequestListRow[]>;
   findByReversesRequestId(
     reversesRequestId: string,
     client?: PoolClient
@@ -39,10 +46,42 @@ interface LeaveRequestRow {
   reverses_request_id: string | null;
 }
 
+/**
+ * A row of the list read: the persisted columns plus the derived reversal pair.
+ * `reversed` is the SQL boolean `(rev.id IS NOT NULL)`; `reversed_at` is the
+ * reversal row's `cancelled_at` (null when the reversal has none).
+ */
+interface LeaveRequestListRowDb {
+  id: string;
+  employee_id: string;
+  leave_type_code: string;
+  start_date: Date;
+  end_date: Date;
+  requested_days: number;
+  reason: string | null;
+  status: string;
+  approver_id: string | null;
+  approval_comment: string | null;
+  submitted_at: Date | null;
+  decided_at: Date | null;
+  cancelled_by: string | null;
+  cancelled_at: Date | null;
+  reverses_request_id: string | null;
+  reversed: boolean;
+  reversed_at: Date | null;
+}
+
 const COLUMNS =
   'id, employee_id, leave_type_code, start_date, end_date, requested_days, reason, ' +
   'status, approver_id, approval_comment, submitted_at, decided_at, cancelled_by, cancelled_at, ' +
   'reverses_request_id';
+
+/** The list read qualifies every column with the `lr.` alias of the driving table. */
+const LIST_COLUMNS =
+  'lr.id, lr.employee_id, lr.leave_type_code, lr.start_date, lr.end_date, ' +
+  'lr.requested_days, lr.reason, lr.status, lr.approver_id, lr.approval_comment, ' +
+  'lr.submitted_at, lr.decided_at, lr.cancelled_by, lr.cancelled_at, lr.reverses_request_id, ' +
+  '(rev.id IS NOT NULL) AS reversed, rev.cancelled_at AS reversed_at';
 
 type UpdateField = keyof UpdateLeaveRequestDto;
 
@@ -74,6 +113,29 @@ function mapRow(row: LeaveRequestRow): LeaveRequest {
     cancelledBy: row.cancelled_by,
     cancelledAt: row.cancelled_at,
     reversesRequestId: row.reverses_request_id,
+  };
+}
+
+function mapListRow(row: LeaveRequestListRowDb): LeaveRequestListRow {
+  return {
+    id: row.id,
+    employeeId: row.employee_id,
+    leaveTypeCode: row.leave_type_code as LeaveTypeCode,
+    startDate: row.start_date,
+    endDate: row.end_date,
+    requestedDays: row.requested_days,
+    reason: row.reason,
+    status: row.status as LeaveStatus,
+    approverId: row.approver_id,
+    approvalComment: row.approval_comment,
+    submittedAt: row.submitted_at,
+    decidedAt: row.decided_at,
+    cancelledBy: row.cancelled_by,
+    cancelledAt: row.cancelled_at,
+    // Reversal rows are excluded from the list, so this is always null.
+    reversesRequestId: row.reverses_request_id,
+    reversed: row.reversed,
+    reversedAt: row.reversed_at ? row.reversed_at.toISOString() : null,
   };
 }
 
@@ -164,44 +226,50 @@ export class PgLeaveRequestRepository implements ILeaveRepository {
   async findByQuery(
     params: LeaveRequestQueryParams,
     client?: PoolClient
-  ): Promise<LeaveRequest[]> {
+  ): Promise<LeaveRequestListRow[]> {
     const conditions: string[] = [];
     const values: unknown[] = [];
 
     if (params.status !== undefined) {
       values.push(params.status);
-      conditions.push(`status = $${values.length}`);
+      conditions.push(`lr.status = $${values.length}`);
     }
     if (params.leaveTypeCode !== undefined) {
       values.push(params.leaveTypeCode);
-      conditions.push(`leave_type_code = $${values.length}`);
+      conditions.push(`lr.leave_type_code = $${values.length}`);
     }
     if (params.startDateFrom !== undefined) {
       values.push(params.startDateFrom);
-      conditions.push(`start_date >= $${values.length}`);
+      conditions.push(`lr.start_date >= $${values.length}`);
     }
     if (params.startDateTo !== undefined) {
       values.push(params.startDateTo);
-      conditions.push(`start_date <= $${values.length}`);
+      conditions.push(`lr.start_date <= $${values.length}`);
     }
     if (params.endDateFrom !== undefined) {
       values.push(params.endDateFrom);
-      conditions.push(`end_date >= $${values.length}`);
+      conditions.push(`lr.end_date >= $${values.length}`);
     }
     if (params.endDateTo !== undefined) {
       values.push(params.endDateTo);
-      conditions.push(`end_date <= $${values.length}`);
+      conditions.push(`lr.end_date <= $${values.length}`);
     }
     if (params.employeeIds !== undefined && params.employeeIds.length > 0) {
       values.push(params.employeeIds);
-      conditions.push(`employee_id = ANY($${values.length})`);
+      conditions.push(`lr.employee_id = ANY($${values.length})`);
     }
 
-    let query = `SELECT ${COLUMNS} FROM leave_requests`;
+    // The reversal-exclusion rule lives HERE and nowhere else: a reversal row
+    // (reverses_request_id IS NOT NULL) is not itself a list row. The self-join
+    // attaches the reversal's cancelled_at to its original as the derived pair.
+    let query =
+      `SELECT ${LIST_COLUMNS} FROM leave_requests lr ` +
+      'LEFT JOIN leave_requests rev ON rev.reverses_request_id = lr.id ' +
+      'WHERE lr.reverses_request_id IS NULL';
     if (conditions.length > 0) {
-      query += ` WHERE ${conditions.join(' AND ')}`;
+      query += ` AND ${conditions.join(' AND ')}`;
     }
-    query += ' ORDER BY start_date DESC';
+    query += ' ORDER BY lr.start_date DESC';
 
     if (params.limit !== undefined) {
       values.push(params.limit);
@@ -212,7 +280,7 @@ export class PgLeaveRequestRepository implements ILeaveRepository {
       query += ` OFFSET $${values.length}`;
     }
 
-    const result: QueryResult<LeaveRequestRow> = await this.db(client).query(query, values);
-    return result.rows.map(mapRow);
+    const result: QueryResult<LeaveRequestListRowDb> = await this.db(client).query(query, values);
+    return result.rows.map(mapListRow);
   }
 }
