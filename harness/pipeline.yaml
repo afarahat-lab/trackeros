@@ -52,6 +52,10 @@ artifacts:
     kind: contract
     contract: gate_findings
     format: json
+  spec:
+    kind: contract
+    contract: phase_spec
+    format: json
   # 🔴 THE CONTEXT DOCUMENTS (owner, 2026-11-26/27). A `document` artifact a node `produces` is
   # edited THROUGH WRAPPED SERENA, and the `produces:` declaration is the write authority for a
   # judged document (DECISIONS.md#context-agent-serena-2026-11-27). docs/ARCHITECTURE.md is NOT
@@ -121,7 +125,7 @@ phases:
         type: action
         action: persist_plan
         inputs: [phase_plan, architecture, domain_spec, data_spec, app_spec]
-        output: { name: plan_files, channel: files }
+        output: { name: planned_phases, channel: workflow_state }
 
   # ── Build: the per-phase loop. Iterate phase_plan; the phase-evaluator controls
   #    the loop between iterations (continue / adjust / escalate). ──
@@ -130,7 +134,7 @@ phases:
     stages:
       - id: phase-loop
         type: loop
-        over: phase_plan
+        over: planned_phases
         # `architecture` (the reconciled full system design) is threaded into the loop
         # body so intent-agent can cross-check + consult it (ADR-069). It is REFERENCE
         # context only — every consuming agent's task scope stays its own phase.
