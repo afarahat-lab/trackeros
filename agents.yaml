@@ -109,38 +109,38 @@ agents:
               - medium
               - high
               default: low
-        _StringValue:
+        _Scope:
           fields:
-            value:
+            affected_domains:
+              type: list[str]
+              optional: false
+              default_factory: list
+            affected_layers:
+              type: list[str]
+              optional: false
+              default_factory: list
+            is_breaking_change:
+              type: bool
+              optional: false
+              default: false
+            estimated_complexity:
               type: str
               optional: false
+              enum:
+              - small
+              - medium
+              - large
+              default: medium
       fields: {}
       append:
         successCriteria: _SuccessCriterion
-        constraints: _StringValue
-        outOfScope: _StringValue
+        constraints: str
+        outOfScope: str
         ambiguities: _Ambiguity
       finalize:
-        affected_domains:
-          type: list[str]
+        scope:
+          type: _Scope
           optional: false
-          default_factory: list
-        affected_layers:
-          type: list[str]
-          optional: false
-          default_factory: list
-        is_breaking_change:
-          type: bool
-          optional: false
-          default: false
-        estimated_complexity:
-          type: str
-          optional: false
-          enum:
-          - small
-          - medium
-          - large
-          default: medium
       required_non_empty:
       - successCriteria
 
@@ -317,6 +317,7 @@ agents:
     prompt_extensions:
       - "When your output is a collection of items, produce them one at a time — commit each item as you finish it, reason in free text between items, and signal completion when none remain. Never emit the entire collection in a single response."
     profile: intent-design
+    runtime: base-agent
     # 🔴 THE PROMPT TEXT, FROM THE TEMPLATE (2026-11-18). It lived in the platform's Python
     # `AppendProfile` and reached the prompt only because the legacy dispatch fell back to it.
     # The base-agent runtime reads ONLY config (`BaseAgent.extra_instructions` -> 
@@ -329,7 +330,7 @@ agents:
       - ALWAYS produce at least one measurable success criterion (save_successCriteria). This is a planner-decomposed phase, so DERIVE the criteria from the phase scope / PLAN.md even when it does not state them verbatim — a criterion is what a reviewer can check is DONE (e.g. 'the Status enum exposes DRAFT/ACTIVE/ARCHIVED', 'the repository.create call persists a row and returns it', 'invalid input is rejected with a typed error'). Never leave successCriteria empty on the grounds that PLAN.md was not explicit — synthesise them from the phase's purpose.
       - one call per success criterion (save_successCriteria), constraint (save_constraints, field 'value'), out-of-scope item (save_outOfScope, field 'value'), and ambiguity (save_ambiguities with options + impactIfWrong);
       - one call per entity invariant (save_entityInvariants: entity + its lifecycle/rule, NOT its fields), interface constraint (save_interfaceConstraints: the operation that must exist + its auth/idempotency/error rules, NOT its route/verb/body), consistency requirement (save_consistencyRequirements: what to reuse/match + the referencePath to it), and integration point (save_integrationPoints).
-      You decide implementation SHAPE by leaving it out — specify only what must hold. When done, call `complete` with the scope object (affectedDomains, affectedLayers, isBreakingChange, estimatedComplexity).
+      You decide implementation SHAPE by leaving it out — specify only what must hold. When every item is saved, call `final_result` exactly once with the scope object (affectedDomains, affectedLayers, isBreakingChange, estimatedComplexity) — the items are already saved, so it carries only the scope. Do not return the spec as JSON text.
     reference_paths:
     - HARNESS.json
     - docs/ARCHITECTURE.md
@@ -337,8 +338,9 @@ agents:
     - AGENTS.md
     - PLAN.md
     - .gestalt/architecture/reconciled.json
-    max_iterations: 10
-    token_budget: 600000
+    max_iterations: 70
+    token_budget: 1450000
+    token_budget_basis: weighted
     schema:
       models:
         _SuccessCriterion:
@@ -375,11 +377,28 @@ agents:
               - medium
               - high
               default: low
-        _StringValue:
+        _Scope:
           fields:
-            value:
+            affected_domains:
+              type: list[str]
+              optional: false
+              default_factory: list
+            affected_layers:
+              type: list[str]
+              optional: false
+              default_factory: list
+            is_breaking_change:
+              type: bool
+              optional: false
+              default: false
+            estimated_complexity:
               type: str
               optional: false
+              enum:
+              - small
+              - medium
+              - large
+              default: medium
         _EntityInvariant:
           fields:
             entity:
@@ -430,34 +449,17 @@ agents:
       fields: {}
       append:
         successCriteria: _SuccessCriterion
-        constraints: _StringValue
-        outOfScope: _StringValue
+        constraints: str
+        outOfScope: str
         ambiguities: _Ambiguity
         entityInvariants: _EntityInvariant
         interfaceConstraints: _InterfaceConstraint
         consistencyRequirements: _ConsistencyRequirement
         integrationPoints: _IntegrationPoint
       finalize:
-        affected_domains:
-          type: list[str]
+        scope:
+          type: _Scope
           optional: false
-          default_factory: list
-        affected_layers:
-          type: list[str]
-          optional: false
-          default_factory: list
-        is_breaking_change:
-          type: bool
-          optional: false
-          default: false
-        estimated_complexity:
-          type: str
-          optional: false
-          enum:
-          - small
-          - medium
-          - large
-          default: medium
       required_non_empty:
       - successCriteria
 
@@ -1638,13 +1640,21 @@ agents:
       - 'The scope field must be directly actionable by the code agent: specific, self-contained, referencing existing files by exact path'
       - Maximum 10 phases per feature — if more are needed, the feature is too large and should be split
     profile: planner
+    runtime: base-agent
+    # MEASURED (platform, 2026-11-28): 41 legacy runs 2026-09-09..11-10; worst combined run
+    # (discovery folds into the one base-agent run) 46 requests; hard bound 47 + 2x11 = 69, 1.50x.
+    # The two worst runs are runtime-pilot cells; production worst 20. Same figure as the template.
+    max_iterations: 47
+    # The base-agent planner writes its plan artifact (.gestalt/<feature>/PLAN.md) itself.
+    write_paths:
+    - PLAN.md
     # 🔴 THE PROMPT TEXT, FROM THE TEMPLATE (2026-11-18). It lived in the platform's Python
     # `AppendProfile` and reached the prompt only because the legacy dispatch fell back to it.
     # The base-agent runtime reads ONLY config (`BaseAgent.extra_instructions` -> 
     # `cfg.user_message`), so a role switched to it without this runs with no task line —
     # which is what this project's `runtime: base-agent` chief had been doing.
     user_message: |-
-      Decompose this feature into an ordered list of small, independently deployable phases. Produce the plan by calling save_phases once per phase (title, scope, dependencies, optional architecture). Use the read-only tools to inspect the repo if needed. When every phase is saved, call `complete`. Do not return the plan as JSON text.
+      Decompose this feature into an ordered list of small, independently deployable phases. Produce the plan by calling save_phases once per phase (title, scope, dependencies, architecture, acceptance, readsFiles, writesFiles). Use the read-only tools to inspect the repo if needed. When every phase is saved, call `final_result` exactly once to finish — it takes no plan content, because the phases are already saved. Do not return the plan as JSON text.
     reference_paths:
     - HARNESS.json
     - docs/ARCHITECTURE.md

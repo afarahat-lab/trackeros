@@ -139,38 +139,38 @@ agents:
               - medium
               - high
               default: low
-        _StringValue:
+        _Scope:
           fields:
-            value:
+            affected_domains:
+              type: list[str]
+              optional: false
+              default_factory: list
+            affected_layers:
+              type: list[str]
+              optional: false
+              default_factory: list
+            is_breaking_change:
+              type: bool
+              optional: false
+              default: false
+            estimated_complexity:
               type: str
               optional: false
+              enum:
+              - small
+              - medium
+              - large
+              default: medium
       fields: {}
       append:
         successCriteria: _SuccessCriterion
-        constraints: _StringValue
-        outOfScope: _StringValue
+        constraints: str
+        outOfScope: str
         ambiguities: _Ambiguity
       finalize:
-        affected_domains:
-          type: list[str]
+        scope:
+          type: _Scope
           optional: false
-          default_factory: list
-        affected_layers:
-          type: list[str]
-          optional: false
-          default_factory: list
-        is_breaking_change:
-          type: bool
-          optional: false
-          default: false
-        estimated_complexity:
-          type: str
-          optional: false
-          enum:
-          - small
-          - medium
-          - large
-          default: medium
       required_non_empty:
       - successCriteria
 
@@ -385,11 +385,28 @@ agents:
               - medium
               - high
               default: low
-        _StringValue:
+        _Scope:
           fields:
-            value:
+            affected_domains:
+              type: list[str]
+              optional: false
+              default_factory: list
+            affected_layers:
+              type: list[str]
+              optional: false
+              default_factory: list
+            is_breaking_change:
+              type: bool
+              optional: false
+              default: false
+            estimated_complexity:
               type: str
               optional: false
+              enum:
+              - small
+              - medium
+              - large
+              default: medium
         _EntityInvariant:
           fields:
             entity:
@@ -440,34 +457,17 @@ agents:
       fields: {}
       append:
         successCriteria: _SuccessCriterion
-        constraints: _StringValue
-        outOfScope: _StringValue
+        constraints: str
+        outOfScope: str
         ambiguities: _Ambiguity
         entityInvariants: _EntityInvariant
         interfaceConstraints: _InterfaceConstraint
         consistencyRequirements: _ConsistencyRequirement
         integrationPoints: _IntegrationPoint
       finalize:
-        affected_domains:
-          type: list[str]
+        scope:
+          type: _Scope
           optional: false
-          default_factory: list
-        affected_layers:
-          type: list[str]
-          optional: false
-          default_factory: list
-        is_breaking_change:
-          type: bool
-          optional: false
-          default: false
-        estimated_complexity:
-          type: str
-          optional: false
-          enum:
-          - small
-          - medium
-          - large
-          default: medium
       required_non_empty:
       - successCriteria
 
