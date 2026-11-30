@@ -1,0 +1,188 @@
+{
+  "successCriteria": [
+    {
+      "description": "tests/unit/modules/auth/auth.service.test.ts contains no credential literal and no assignment of a secret value to a secret-named environment variable; the signing secret is obtained only by reading the environment / project secret store.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The auth service unit test suite still passes under the HARNESS verification command (`npx jest --passWithNoTests --forceExit`) with no `.env` file present and no JWT_SECRET exported by the shell — the secret is supplied by the test environment itself, never by a committed value.",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "The success-path assertion still verifies the minted token against the SAME secret the service signed with (jwt.verify with the resolved secret, checking the subject and role claims) — the fix does not weaken it to a non-empty-string check.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "Running the full Jest suite in one process leaves no secret behind for later test files: the test does not leave a mutated JWT_SECRET in process.env after it completes (or never mutates it at all).",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "The CI secret scan (`gitleaks dir . --config .gitleaks.toml`, the BLOCKING \"Secret scan\" step) reports zero findings for tests/unit/modules/auth/auth.service.test.ts, with no new allowlist entry and no path exclusion added to .gitleaks.toml.",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "No secret value is relocated into any other tracked file (jest config, a new test setup/fixture file, .env.example, docs/**, .gestalt/**): a repository-wide search for the previously committed value returns no match.",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "`npm run build` (tsc --noEmit plus the test typecheck) passes: the resolved secret is narrowed from `string | undefined` with a guard rather than cast, and no `any` is introduced.",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "All four existing login test cases (success path, wrong email, wrong password, indistinguishable failures) still exist and still assert what they asserted before — the file was not made scan-clean by deleting or weakening tests.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "No code path in the test substitutes a hardcoded secret when the environment provides none: the test either fails loudly (failing assertion/throw, never a skip and never a silent pass) or the test environment generates a fresh value at runtime.",
+      "testable": true,
+      "layer": "unit"
+    }
+  ],
+  "constraints": [
+    "The change is confined to tests/unit/modules/auth/auth.service.test.ts, plus at most one test-environment setup file if the chosen shape requires one. No production source file changes.",
+    "No secret value may be written into any tracked file — including .env.example, docs/**, .gestalt/**, jest.config.js, or a fixture — and the previously committed value must not be reused anywhere in the repository or in any environment.",
+    "The fix must NOT be achieved by allowlisting the match or the path in .gitleaks.toml, nor by excluding the file from the scan: that config's own rule is allowlist by matched content only, never by path, and this is a real committed credential rather than a false positive.",
+    "No new dependency is added to package.json; the secret comes from the environment / secret store already in use (dotenv is already a declared dependency).",
+    "The JWT_SECRET environment-variable contract is unchanged: it stays owned by src/shared/auth/index.ts. Do not introduce a new shared config module for it and do not relocate the read.",
+    "The previously committed value is treated as compromised: it must not be reused, and any environment that used it must be re-provisioned with a freshly generated secret (per .env.example's `openssl rand -base64 48` guidance).",
+    "The test's assertion strength is preserved: the token is still verified against the same secret the service signed with, and the wrong-email / wrong-password indistinguishability assertions are unchanged.",
+    "Strict TypeScript applies (HARNESS constraint `no-any`): the secret is narrowed from `string | undefined` with a guard, never cast with `as string` and never typed `any`.",
+    "The file remains a Jest test under tests/unit/** matching jest.config.js's testMatch (ts-jest preset), runnable by `npx jest` with no .env present — no new test framework, no new test config."
+  ],
+  "outOfScope": [
+    "The owner ruling that the seeded demo password must come from an environment variable (seeds/seed.service.ts) — a separate binding change to be implemented as its own feature run, not edited by hand here.",
+    "The test-only password literal used to build the fixture's bcrypt hash (below the scanner's entropy threshold and authenticating nothing real) — not one of the two flagged sites.",
+    "scripts/smoke.js's own JWT_SECRET fallback — not flagged by this review and not one of the two sites.",
+    "Any change to .gitleaks.toml rules or allowlists, and any change to the CI workflow's scan step.",
+    "Any change to AuthService, src/shared/auth/index.ts, or the JWT_SECRET environment-variable contract.",
+    "Provisioning the secret store itself and rotating any secret other than the exposed test value.",
+    "The TR1 display-name / reversal phases (PLAN.md phases 1–5) and any other file those phases touch."
+  ],
+  "ambiguities": [
+    {
+      "description": "Which mechanism supplies the signing secret to the Jest run in CI, where no .env exists?",
+      "options": [
+        "A Jest setup file (setupFiles) that generates a fresh random value at runtime via crypto.randomBytes — no value in source",
+        "A CI-provided JWT_SECRET environment variable, with the test failing loudly when it is absent",
+        "A gitignored .env.test loaded through the already-present dotenv dependency, with the test failing loudly when it is absent"
+      ],
+      "impactIfWrong": "high"
+    },
+    {
+      "description": "Does the scanner's flag on the restore assignment mean ANY assignment to a secret-named environment variable is disallowed, or only assignments of a literal value — i.e. is a runtime-generated assignment (crypto.randomBytes(...)) acceptable?",
+      "options": [
+        "Only literal values are disallowed; a runtime-generated assignment is acceptable",
+        "No assignment to a secret-named environment variable at all; the value must be provisioned by the environment"
+      ],
+      "impactIfWrong": "medium"
+    },
+    {
+      "description": "What does \"ROTATE it\" require for a test-only value that authenticates nothing real — is it satisfied by never reusing the value, or must a live environment that used it be re-provisioned?",
+      "options": [
+        "Never reuse the value; no live environment ever used it (test-only)",
+        "Re-provision any environment that used it with a freshly generated secret"
+      ],
+      "impactIfWrong": "medium"
+    }
+  ],
+  "entityInvariants": [
+    {
+      "entity": "AuthService.login test fixture (tests/unit/modules/auth/auth.service.test.ts)",
+      "mustExistOrExtend": true,
+      "invariant": "The fixture holds no value the secret scanner classifies as a credential: every credential-shaped input it needs is either derived at run time or read from the environment, and nothing in the file authenticates anything real."
+    },
+    {
+      "entity": "JWT signing secret (test environment)",
+      "mustExistOrExtend": true,
+      "invariant": "A runtime value supplied by the environment / project secret store, never a source artifact. It exists only in the environment at run time; the test-only secret is distinct from any production secret, and the value that reached a commit is retired (never reused) and replaced by a freshly generated one."
+    }
+  ],
+  "interfaceConstraints": [
+    {
+      "operation": "Test-side resolution of the JWT signing secret",
+      "authRule": "The secret is read from the environment / project secret store at test run time; no value is embedded in source and no value is written to a tracked file.",
+      "idempotent": true,
+      "errorSemantics": "When the environment provides no secret, the test fails loudly — no fallback literal, no `||` default, no silent skip. Resolution must not leave a mutated process.env behind for later test files in the same Jest process."
+    },
+    {
+      "operation": "AuthService.login (src/modules/auth) — the interface under test",
+      "authRule": "Unchanged: the test exercises the service directly with a fake IEmployeeService; no auth behaviour, signature or claim shape changes.",
+      "idempotent": false,
+      "errorSemantics": "Unchanged — wrong email and wrong password both raise UnauthorizedError with the identical message; the fix must not alter this."
+    }
+  ],
+  "consistencyRequirements": [
+    {
+      "requirement": "Read the signing secret from the environment exactly the way the production code does — the same variable name and the same fail-when-unset semantics — rather than inventing a second name or a second accessor.",
+      "referencePath": "src/shared/auth/index.ts"
+    },
+    {
+      "requirement": "Follow the repository's documented secret contract: JWT_SECRET is generated with `openssl rand -base64 48`, lives in the gitignored `.env`, and is never committed.",
+      "referencePath": ".env.example"
+    },
+    {
+      "requirement": "Do not relocate the JWT_SECRET read into a new shared config module: the ratified decision keeps `src/shared/config/` owning PORT only, with JWT_SECRET staying in src/shared/auth/index.ts.",
+      "referencePath": "docs/ARCHITECTURE.md"
+    },
+    {
+      "requirement": "Keep the file discoverable by the existing Jest configuration (ts-jest preset, tests/**/*.test.ts) — no new test framework and no new test config.",
+      "referencePath": "jest.config.js"
+    },
+    {
+      "requirement": "Follow the existing test convention of not embedding environment values in test source: the port-resolver test supplies the environment value rather than hardcoding it.",
+      "referencePath": "tests/unit/shared/port-resolver.test.ts"
+    },
+    {
+      "requirement": "Respect the scanner's allowlist policy — allowlist by matched content only, never by path — and add no entry for this finding.",
+      "referencePath": ".gitleaks.toml"
+    },
+    {
+      "requirement": "Match the project's established direction that credentials come from environment variables rather than source (the owner ruling on the seeded demo password), so the test secret is sourced the same way.",
+      "referencePath": "docs/ARCHITECTURE.md"
+    },
+    {
+      "requirement": "Satisfy the project-wide rule this finding violates — `no-hardcoded-secrets` (critical, enforced by the CI \"Security scan\" step) — rather than exempting it.",
+      "referencePath": "HARNESS.json"
+    }
+  ],
+  "integrationPoints": [
+    {
+      "target": ".github/workflows/gestalt.yml — the BLOCKING \"Secret scan\" step (`gitleaks dir . --config .gitleaks.toml`)",
+      "why": "The finding came from this scan and it is the one blocking check; the fix must make it pass over the whole tree, not just the changed file."
+    },
+    {
+      "target": "The environment / project secret store that supplies JWT_SECRET (.env locally, CI environment variables)",
+      "why": "The value is provisioned outside the repository; the test consumes it and must fail loudly when it is absent."
+    },
+    {
+      "target": "Jest run in the HARNESS verification command (`npx jest --passWithNoTests --forceExit`)",
+      "why": "The test must still pass in CI where no .env exists, so the secret has to be supplied by the test environment rather than by a committed value."
+    },
+    {
+      "target": "src/shared/auth/index.ts — signToken / registerAuth reading process.env.JWT_SECRET",
+      "why": "The service under test signs with the environment secret; the test must verify against the same value the service used, so the two must resolve the same variable."
+    },
+    {
+      "target": "scripts/smoke.js — the smoke check that sets JWT_SECRET for its own run",
+      "why": "It runs in the same verification command after Jest; the fix must not break it and must not depend on it for the unit test's secret."
+    }
+  ],
+  "scope": {
+    "affectedDomains": [
+      "auth"
+    ],
+    "affectedLayers": [
+      "tests"
+    ],
+    "isBreakingChange": false,
+    "estimatedComplexity": "small"
+  }
+}
