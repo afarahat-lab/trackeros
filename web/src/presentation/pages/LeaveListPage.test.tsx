@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ILeaveService } from '../../modules/leave/index';
-import type { LeaveRequestView } from '../../shared/types/index';
+import type { LeaveRequestListItem } from '../../shared/types/index';
 import { LeaveStatus, LeaveTypeCode } from '../../shared/types/index';
 import { LeaveListPage } from './LeaveListPage';
 
@@ -21,12 +21,13 @@ function buildLeaveService(
   };
 }
 
-function buildView(
-  overrides: Partial<LeaveRequestView> = {},
-): LeaveRequestView {
+function buildListItem(
+  overrides: Partial<LeaveRequestListItem> = {},
+): LeaveRequestListItem {
   return {
     id: 'leave-1',
     employeeId: 'emp-1',
+    employeeName: 'Ada Lovelace',
     leaveTypeCode: LeaveTypeCode.ANNUAL,
     startDate: new Date('2025-01-01T00:00:00.000Z'),
     endDate: new Date('2025-01-03T00:00:00.000Z'),
@@ -40,8 +41,18 @@ function buildView(
     cancelledBy: null,
     cancelledAt: null,
     reversesRequestId: null,
+    reversed: false,
+    reversedAt: null,
     ...overrides,
   };
+}
+
+function renderPage(leaveService: ILeaveService) {
+  return render(
+    <MemoryRouter>
+      <LeaveListPage leaveService={leaveService} />
+    </MemoryRouter>,
+  );
 }
 
 describe('LeaveListPage', () => {
@@ -50,11 +61,7 @@ describe('LeaveListPage', () => {
       list: vi.fn().mockResolvedValue([]),
     });
 
-    render(
-      <MemoryRouter>
-        <LeaveListPage leaveService={leaveService} />
-      </MemoryRouter>,
-    );
+    renderPage(leaveService);
 
     await screen.findByText('No leave requests');
     const link = screen.getByRole('link', { name: 'Request leave' });
@@ -64,16 +71,12 @@ describe('LeaveListPage', () => {
   it('renders each leave request with a link to its detail page', async () => {
     const leaveService = buildLeaveService({
       list: vi.fn().mockResolvedValue([
-        buildView({ id: 'leave-1', leaveTypeCode: LeaveTypeCode.ANNUAL }),
-        buildView({ id: 'leave-2', leaveTypeCode: LeaveTypeCode.SICK }),
+        buildListItem({ id: 'leave-1', leaveTypeCode: LeaveTypeCode.ANNUAL }),
+        buildListItem({ id: 'leave-2', leaveTypeCode: LeaveTypeCode.SICK }),
       ]),
     });
 
-    render(
-      <MemoryRouter>
-        <LeaveListPage leaveService={leaveService} />
-      </MemoryRouter>,
-    );
+    renderPage(leaveService);
 
     const detailLink = await screen.findByRole('link', {
       name: LeaveTypeCode.ANNUAL,
@@ -83,5 +86,80 @@ describe('LeaveListPage', () => {
       'href',
       '/leaves/leave-2',
     );
+  });
+
+  it('renders CANCELLED for a reversed row', async () => {
+    const leaveService = buildLeaveService({
+      list: vi.fn().mockResolvedValue([
+        buildListItem({
+          id: 'leave-1',
+          status: LeaveStatus.APPROVED,
+          reversed: true,
+          reversedAt: '2025-02-01T00:00:00.000Z',
+        }),
+      ]),
+    });
+
+    renderPage(leaveService);
+
+    const row = await screen.findByRole('listitem');
+    expect(row).toHaveTextContent(LeaveStatus.CANCELLED);
+    expect(row).not.toHaveTextContent(LeaveStatus.APPROVED);
+  });
+
+  it('renders a non-reversed row with its own status unchanged', async () => {
+    const leaveService = buildLeaveService({
+      list: vi.fn().mockResolvedValue([
+        buildListItem({
+          id: 'leave-1',
+          status: LeaveStatus.REJECTED,
+          reversed: false,
+        }),
+      ]),
+    });
+
+    renderPage(leaveService);
+
+    const row = await screen.findByRole('listitem');
+    expect(row).toHaveTextContent(LeaveStatus.REJECTED);
+    expect(row).not.toHaveTextContent(LeaveStatus.CANCELLED);
+  });
+
+  it('renders CANCELLED for a request cancelled in place', async () => {
+    const leaveService = buildLeaveService({
+      list: vi.fn().mockResolvedValue([
+        buildListItem({
+          id: 'leave-1',
+          status: LeaveStatus.CANCELLED,
+          reversed: false,
+        }),
+      ]),
+    });
+
+    renderPage(leaveService);
+
+    const row = await screen.findByRole('listitem');
+    expect(row).toHaveTextContent(LeaveStatus.CANCELLED);
+  });
+
+  it('renders a reversed request exactly once', async () => {
+    const leaveService = buildLeaveService({
+      list: vi.fn().mockResolvedValue([
+        buildListItem({
+          id: 'leave-1',
+          leaveTypeCode: LeaveTypeCode.ANNUAL,
+          status: LeaveStatus.APPROVED,
+          reversed: true,
+        }),
+      ]),
+    });
+
+    renderPage(leaveService);
+
+    await screen.findByRole('listitem');
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(
+      screen.getAllByRole('link', { name: LeaveTypeCode.ANNUAL }),
+    ).toHaveLength(1);
   });
 });
