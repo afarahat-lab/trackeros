@@ -1,4 +1,21 @@
 {
-  "findings": [],
-  "summary": "0 violations found — all rules pass for this phase's 6 changed files."
+  "findings": [
+    {
+      "rule_id": "secret-scan/assigned-secret",
+      "file": "tests/unit/modules/auth/auth.service.test.ts",
+      "line": 68,
+      "quoted_line": "    process.env.JWT_SECRET = 'unit-test-jwt-secret';",
+      "explanation": "RE-REPORTED (previously flagged on this phase, still present). A JWT signing secret is hardcoded as a string literal in source and assigned to process.env.JWT_SECRET. The file is byte-identical to the version the previous gate flagged (verified: `git diff 1de51e85 b8cfab59 -- tests/unit/modules/auth/auth.service.test.ts` is empty, and the line is unchanged from the phase base 4dec0671), so the specific problem is not resolved. This violates the project constraint no-hardcoded-secrets (\"No hardcoded passwords, API keys, or tokens\", severity critical). The value must be removed from the repository, rotated, and sourced from the project's secret store / test setup rather than committed.",
+      "severity": "critical"
+    },
+    {
+      "rule_id": "secret-scan/assigned-secret",
+      "file": "tests/unit/modules/auth/auth.service.test.ts",
+      "line": 78,
+      "quoted_line": "      process.env.JWT_SECRET = originalJwtSecret;",
+      "explanation": "RE-REPORTED (previously flagged on this phase, still present). This line assigns a value to the secret-named environment variable process.env.JWT_SECRET and is unchanged from the version the previous gate flagged (verified: the file is byte-identical between the phase's code-agent commit 1de51e85 and the gate-findings commit b8cfab59, and the line is unchanged from the phase base 4dec0671). The specific problem named by the prior finding is therefore not resolved, so it is reported again rather than treated as fixed.",
+      "severity": "critical"
+    }
+  ],
+  "summary": "2 findings: both previously-flagged secret-scan/assigned-secret lines in tests/unit/modules/auth/auth.service.test.ts (lines 68, 78) are unchanged and re-reported; no other architectural violations — employee.service.ts delegates to IEmployeeRepository (no SQL/direct data access), layering and dependency direction are clean, tsc --noEmit and the four changed Jest suites pass."
 }
