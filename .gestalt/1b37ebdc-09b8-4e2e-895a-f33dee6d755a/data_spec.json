@@ -1,0 +1,165 @@
+{
+  "openQuestions": [
+    {
+      "question": "The binding rule says every aggregate of leave days goes through ONE repository function that excludes reversal rows — but the GP-008 balance release already decrements leave_balances.used_days when an APPROVED request is reversed. What must a future leave-day aggregate actually count?",
+      "impact": "Any future dashboard/report of days taken, and the WHERE clause of the unnamed aggregate function, will disagree with leave_balances.used_days: excluding only reversal rows counts a reversed request's requestedDays as taken, while the balance says those days were released. The choice must be made once, inside the repository function, before the first aggregate is written — otherwise each call site picks its own answer (the BR-001 anti-pattern). This feature adds no aggregate, so the decision is deferred but must not be silently assumed.",
+      "candidate_options": [
+        "SUM over leave_requests WHERE reverses_request_id IS NULL — the literal reading of the binding rule; a reversed request still counts as taken",
+        "SUM over leave_requests excluding BOTH reversal rows AND originals that have a reversal — a reversed request counts as zero, agreeing with the balance release",
+        "Read the aggregate from leave_balances counters (used_days / pending_days) instead of summing leave_requests at all",
+        "SUM over leave_requests excluding reversal rows, restricted to rows whose status is APPROVED and which have no reversal"
+      ]
+    },
+    {
+      "question": "A reversed request's persisted status stays APPROVED (GP-008) while every page renders it as CANCELLED. Should GET /leaves?status=CANCELLED return reversed requests?",
+      "impact": "The API's status filter and the UI's rendered status disagree: a client filtering status=CANCELLED receives only in-place cancellations and silently omits every reversed request, even though those rows render as CANCELLED. Any consumer that filters or paginates by status sees a set inconsistent with the display rule, and the inconsistency is invisible in the response.",
+      "candidate_options": [
+        "Keep the filter on the persisted status only; document that reversed requests are reachable only via the unfiltered list (and via reversed = true)",
+        "Make status=CANCELLED also match originals that have a reversal row (filter on the effective/displayed status)",
+        "Add an explicit reversed=true|false query parameter and leave status filtering on the persisted value",
+        "Drop CANCELLED from the accepted status filter values"
+      ]
+    },
+    {
+      "question": "What does IEmployeeService.getEmployeeNamesByIds return for an id with no employees row, or for an employee whose first_name / last_name is blank?",
+      "impact": "The approvals row's employeeName is nullable, so this decides whether the queue renders null, an empty string, or fails the entire list request. It also decides whether one missing or blank-named employee can break GET /leaves for every row on the page. The derivation `firstName + ' ' + lastName` is binding; only the missing/blank case is undecided.",
+      "candidate_options": [
+        "Omit the key from the map; the leave service sets employeeName = null for that row (one bad row degrades to null, the list still returns)",
+        "Return an empty string for a missing employee",
+        "Throw NotFoundError, failing the whole GET /leaves request",
+        "Fall back to the employeeId as the display name"
+      ]
+    },
+    {
+      "question": "findByQuery orders by start_date DESC with no tie-break, and the list read now returns one row per request with limit/offset pagination. Should the ordering be made deterministic?",
+      "impact": "Two requests sharing a start_date have no defined relative order, so a paginated client can see the same row twice or miss one between pages. The read path is being rewritten by this feature, so the tie-break is cheapest to add now; leaving it implicit means each future caller assumes its own ordering.",
+      "candidate_options": [
+        "Keep ORDER BY start_date DESC alone (unchanged behaviour)",
+        "Add a deterministic tie-break: ORDER BY start_date DESC, id DESC",
+        "Add ORDER BY start_date DESC, submitted_at DESC (submitted_at is nullable, so it needs a nulls rule)"
+      ]
+    }
+  ],
+  "repositories": [
+    {
+      "interface_name": "ILeaveRepository",
+      "concrete_name": "PgLeaveRequestRepository",
+      "methods": [
+        "create(input: CreateLeaveRequestInput, client?: PoolClient): Promise<LeaveRequest> — UNCHANGED; inserts all 15 columns including reverses_request_id.",
+        "findById(id: string, client?: PoolClient): Promise<LeaveRequest | null> — UNCHANGED; returns the row as stored, INCLUDING a reversal row. GET /leaves/:id and the audit trail are unchanged by this feature, so the reversal row stays reachable by id.",
+        "findByReversesRequestId(reversesRequestId: string, client?: PoolClient): Promise<LeaveRequest | null> — UNCHANGED; the GP-008 double-cancel guard.",
+        "update(id: string, changes: UpdateLeaveRequestDto, client?: PoolClient): Promise<LeaveRequest> — UNCHANGED; in-place DRAFT/SUBMITTED cancellation only, never an APPROVED row.",
+        "findByQuery(params: LeaveRequestQueryParams, client?: PoolClient): Promise<LeaveRequestListRow[]> — CHANGED (this feature's entire read path). Adds WHERE lr.reverses_request_id IS NULL so a cancelled-after-approval request appears exactly once, and LEFT JOINs its reversal row (rev.reverses_request_id = lr.id) to project reversed = (rev.id IS NOT NULL) and reversedAt = rev.cancelled_at. The reversal lookup is NOT subject to the caller's filters: reversed reflects the existence of a reversal row, not a reversal row inside the filtered window. status/leaveTypeCode/date-range/employeeIds filters, ORDER BY start_date DESC and limit/offset are otherwise unchanged and apply to the outer (non-reversal) row only, so a page of N rows is N requests. No SUM of leave days is added anywhere."
+      ],
+      "backing": "PostgreSQL via the shared pg Pool in src/shared/db/connection.ts (constructor-injected dbPool: Pool = defaultPool). Every method takes an optional trailing PoolClient and falls back to the shared pool when omitted; the repository never opens BEGIN/COMMIT/ROLLBACK. Declared inline in src/modules/leave/leave.repository.ts and re-exported from src/modules/leave/index.ts."
+    },
+    {
+      "interface_name": "IEmployeeRepository",
+      "concrete_name": "PgEmployeeRepository",
+      "methods": [
+        "create(input: CreateEmployeeInput, client?: PoolClient): Promise<Employee> — UNCHANGED.",
+        "findById(id: string, client?: PoolClient): Promise<Employee | null> — UNCHANGED.",
+        "findByEmployeeNumber(employeeNumber: string, client?: PoolClient): Promise<Employee | null> — UNCHANGED.",
+        "findByEmail(email: string, client?: PoolClient): Promise<Employee | null> — UNCHANGED.",
+        "findByManagerId(managerId: string, client?: PoolClient): Promise<Employee[]> — UNCHANGED.",
+        "findByIds(ids: string[], client?: PoolClient): Promise<Employee[]> — NEW. One batched read (WHERE id = ANY($1)) returning the rows that exist for the requested ids; the caller derives the display name. A missing id is simply absent from the result — never an error, never a per-row fetch. Reuses the existing COLUMNS list and mapRow so the returned Employee shape is identical to findById's."
+      ],
+      "backing": "PostgreSQL via the shared pg Pool in src/shared/db/connection.ts (constructor-injected dbPool: Pool = defaultPool). Every method takes an optional trailing PoolClient and falls back to the shared pool when omitted. Declared in src/modules/employee/employee.repository.interface.ts, implemented in src/modules/employee/employee.repository.ts, both re-exported from src/modules/employee/index.ts."
+    },
+    {
+      "interface_name": "IEmployeeService",
+      "concrete_name": "EmployeeService",
+      "methods": [
+        "createEmployee(input: CreateEmployeeInput): Promise<Employee> — UNCHANGED.",
+        "getEmployeeById(id: string): Promise<Employee> — UNCHANGED.",
+        "getEmployeeByEmail(email: string): Promise<Employee> — UNCHANGED.",
+        "getEmployeesByManagerId(managerId: string): Promise<Employee[]> — UNCHANGED.",
+        "getEmployeeProfileById(id: string): Promise<EmployeeProfile> — UNCHANGED.",
+        "getEmployeeNamesByIds(ids: string[]): Promise<Map<string, string>> — NEW. The employee module's single owner of the display-name policy: dedupes the ids, calls repository.findByIds ONCE, and maps employeeId -> `${firstName} ${lastName}`. Takes NO optional PoolClient — it is a read path that opens no transaction and joins none. The leave module calls it; the leave repository's SQL never joins employees. The four existing test fakes that implement IEmployeeService (auth.service.test.ts, employee.routes.test.ts, balance.service.test.ts, leave.service.test.ts) gain the minimal type-satisfying member in the same phase and nothing else in those tests changes."
+      ],
+      "backing": "Backed by IEmployeeRepository / PgEmployeeRepository (PostgreSQL via the shared pg Pool); constructed as new EmployeeService(new PgEmployeeRepository()). Declared in src/modules/employee/employee.service.interface.ts, implemented in src/modules/employee/employee.service.ts, both re-exported from src/modules/employee/index.ts."
+    },
+    {
+      "interface_name": "ILeaveService",
+      "concrete_name": "LeaveService",
+      "methods": [
+        "create/submit/approve/reject/cancel(actor, ...): UNCHANGED — no write path is touched by this feature.",
+        "getById(actor, requestId): Promise<LeaveRequest> — UNCHANGED; the single read still returns the raw row (a reversal row is still reachable by id) and still owns the visibility rule.",
+        "getHistory(actor, requestId): Promise<AuditLog[]> — UNCHANGED.",
+        "list(actor: LeaveActor, params: LeaveRequestQueryParams): Promise<LeaveRequestListItem[]> — CHANGED return type. Role scoping is unchanged (EMPLOYEE self, MANAGER self + direct reports, ADMIN all). After repository.findByQuery it collects the DISTINCT employeeIds of the returned rows, calls employeeService.getEmployeeNamesByIds(ids) exactly ONCE, and attaches employeeName to each row (null when the map has no entry for that id). Read-only: no uow.withTransaction, no client forwarding, no writes, no SUM of leave days."
+      ],
+      "backing": "Backed by ILeaveRepository / PgLeaveRequestRepository plus the existing collaborators (IBalanceRepository, IAuditService, INotificationService, IValidationService, IEmployeeService, IPolicyService, IUnitOfWork); constructed by createLeaveService() in src/modules/leave/leave.service.ts. Declared on ILeaveService in the same file and re-exported from src/modules/leave/index.ts."
+    }
+  ],
+  "sqlSchemas": [
+    {
+      "table_name": "leave_requests",
+      "fields": [
+        "id",
+        "employee_id",
+        "leave_type_code",
+        "start_date",
+        "end_date",
+        "requested_days",
+        "reason",
+        "status",
+        "approver_id",
+        "approval_comment",
+        "submitted_at",
+        "decided_at",
+        "cancelled_by",
+        "cancelled_at",
+        "reverses_request_id"
+      ],
+      "primary_key": "id",
+      "foreign_keys": [
+        "employee_id -> employees.id",
+        "leave_type_code -> leave_types.code",
+        "approver_id -> employees.id",
+        "cancelled_by -> employees.id",
+        "reverses_request_id -> leave_requests.id"
+      ],
+      "index_rationale": [
+        "id: PK; the single-row lookup behind GET /leaves/:id (unchanged by this feature) and the GP-008 double-cancel guard's findByReversesRequestId both resolve through it.",
+        "reverses_request_id (UNIQUE, nullable, existing): now load-bearing for the LIST read. It is the self-join key of the new projection (LEFT JOIN leave_requests rev ON rev.reverses_request_id = lr.id) and the exclusion predicate (WHERE lr.reverses_request_id IS NULL). UNIQUE guarantees at most one reversal per original, so the self-join cannot multiply rows and 'one row per request' is structural, not a DISTINCT patch.",
+        "employee_id, status (composite, existing): role-scoped list queries (EMPLOYEE self, MANAGER self + direct reports) and the approvals queue's SUBMITTED filter; the reversal-exclusion predicate is applied as a residual filter on this scan.",
+        "employee_id: FK lookups and per-employee reads.",
+        "NO NEW INDEX AND NO NEW COLUMN is added by this feature. The exclusion predicate and the self-join are both served by the existing UNIQUE index on reverses_request_id; the row filters are served by the existing (employee_id, status) composite. Adding an index here would be speculative.",
+        "status alone: not present. The queue's SUBMITTED filter is served by the (employee_id, status) composite for scoped callers and by a scan for ADMIN (all employees) — unchanged by this feature.",
+        "requested_days: deliberately NOT indexed and NOT aggregated here. This feature adds no SUM of leave days; the single reversal-excluding aggregate function is left unnamed and is added by the first feature that needs it."
+      ]
+    },
+    {
+      "table_name": "employees",
+      "fields": [
+        "id",
+        "employee_number",
+        "first_name",
+        "last_name",
+        "email",
+        "password_hash",
+        "role",
+        "manager_id",
+        "department",
+        "hire_date",
+        "termination_date",
+        "employment_status"
+      ],
+      "primary_key": "id",
+      "foreign_keys": [
+        "manager_id -> employees.id"
+      ],
+      "index_rationale": [
+        "id: PK; serves the NEW batched name lookup findByIds (WHERE id = ANY($1)) — one query per list page, no per-row fetch and no join from leave_requests.",
+        "email (unique, existing): login lookup.",
+        "employee_number (unique, existing): natural key and seed idempotency.",
+        "manager_id (existing): direct-report lookups for MANAGER visibility.",
+        "NO NEW COLUMN AND NO NEW INDEX: the display name is derived from first_name + last_name, both already present; the naming policy lives in the employee module, not in the leave repository's SQL."
+      ]
+    }
+  ],
+  "data_notes": "PERSISTENCE SLICE — TR1 (reversal-aware leave list with employee names)\n\nNO NEW TABLE, NO NEW COLUMN, NO NEW INDEX, NO NEW MIGRATION. This feature changes one read path and adds one batched read. `sqlSchemas` carries exactly the two tables the feature touches, each defined once: `leave_requests` (the list read) and `employees` (the name lookup). `leave_balances`, `audit_logs`, `notifications`, `leave_types`, `leave_policies` are untouched and are referenced by name only — they remain defined once in the earlier specs in docs/ARCHITECTURE.md.\n\nREAD PATH (conceptual, no DDL). `PgLeaveRequestRepository.findByQuery` becomes a self-join read: the outer row is a non-reversal request (`reverses_request_id IS NULL`), LEFT JOINed to its reversal row on `rev.reverses_request_id = lr.id`, projecting `reversed = (rev.id IS NOT NULL)` and `reversedAt = rev.cancelled_at`. The existing UNIQUE index on `reverses_request_id` makes the join at most one match, so \"one row per request\" is structural rather than a DISTINCT patch, and no new index is needed. The caller's filters, `ORDER BY start_date DESC` and `limit`/`offset` apply to the outer row only, so a page of N rows is N requests. The reversal lookup is deliberately NOT subject to the caller's filters: `reversed` means \"a reversal row exists for this request\", not \"a reversal row exists inside the filtered window\".\n\nTYPES. Repository-level read projection `LeaveRequestListRow` (leave.model.ts) = the 15 `LeaveRequest` fields + `reversed: boolean` + `reversedAt: Date | null`. Service/wire projection `LeaveRequestListItem` = `LeaveRequestListRow` + `employeeName: string | null`. `reversedAt` is a `Date` in the repository and an ISO-8601 UTC string on the wire (Fastify serializes it); it may be null even when `reversed` is true, and is null when the request is not reversed. `findById` is unchanged, so `GET /leaves/:id` and `GET /leaves/:id/history` keep returning the reversal row and its trail (GP-008 immutability).\n\nNAME PATH. `IEmployeeRepository.findByIds(ids, client?)` (one `WHERE id = ANY($1)` read, PK-served) → `IEmployeeService.getEmployeeNamesByIds(ids)` (dedupes, one call, maps id → `firstName + ' ' + lastName`) → `LeaveService.list` attaches `employeeName` to each row. The leave repository's SQL never joins `employees`; the naming policy stays in the employee module. `getEmployeeNamesByIds` takes no `PoolClient` — it is a read that opens and joins no transaction.\n\nNO AGGREGATE. This feature adds no `SUM` of leave days and no aggregate method to `ILeaveRepository`; the single reversal-excluding aggregate function stays unnamed and is added by the first feature that needs it, recorded in docs/ARCHITECTURE.md.\n\nWEB. No persistence in `web/`. `web/src/shared/types/index.ts` `LeaveRequestView` gains `reversed: boolean`, `reversedAt: string | null`, `employeeName: string | null`; `ApprovalsService.getQueue` stops hard-coding `employeeName: null` and reads it off the row. Transport stays `IApiClient`/`ApiClient`; no new repository, no new endpoint.\n\nCONCERNS SURFACED (not silently resolved):\n1. docs/ARCHITECTURE.md's GP-008 repository section documents `findByQuery` as returning \"both the original APPROVED row and its CANCELLED reversal row\". This feature contradicts that documented behaviour. The owner ruling of 2026-11-25 already decided the change, so the design is consistent with the ruling — but that GP-008 sentence must be amended in the same feature, or the document will describe the old read path.\n2. The document's conceptual spec for `leave_requests` lists indexes `employee_id`, `status`, `(leave_type_code, start_date)`, but the initial migration creates only the `(employee_id, status)` composite (plus the PK and the UNIQUE `reverses_request_id`). The index rationale above is written against the migration, not the document; the divergence should be reconciled rather than carried forward.\n3. The binding rule \"every aggregate of leave days excludes reversal rows\" and the GP-008 balance release (`used_days -= requestedDays`) give different answers for a reversed request — recorded as an open question rather than assumed.\n4. `status=CANCELLED` filtering now disagrees with the rendered status of a reversed request — recorded as an open question.\n5. The four test fakes implementing `IEmployeeService` gain the minimal `getEmployeeNamesByIds` member in the same phase; nothing else in those tests changes.\n\nTRANSACTION CONTRACT: EMPTY. This feature is read-only — one list read plus one batched employee-name read, no writes, no multi-step atomic operation, no `IUnitOfWork` involvement. The existing contract (service-owned `IUnitOfWork.withTransaction`; repositories accept an optional trailing `PoolClient` defaulting to the shared pool) is untouched and is not extended to cover reads. The optional `client?` parameters on `findByQuery` and `findByIds` are retained only for signature consistency with the rest of the repository layer; no caller passes one on this path.",
+  "transaction_contract": null,
+  "not_applicable_reason": null,
+  "not_applicable_evidence": null
+}
