@@ -1,0 +1,16 @@
+[
+  {
+    "path": ".gestalt/1837acd6-cd47-4ef6-88d0-7a8198e01275/architecture-update.md",
+    "reason": "read_file: refusing to read '.gestalt/1837acd6-cd47-4ef6-88d0-7a8198e01275/architecture-update.md': that is feature 1837acd6-cd47-4ef6-88d0-7a8198e01275's scratch and this run belongs to 1b37ebdc-09b8-4e2e-895a-f33dee6d755a. It is on the default branch because the merge KEEPS a feature's architecture \u2014 not because it is an input to this run. Reading it is how an agent presents an earlier run's conclusions as its own.",
+    "agent": "context-agent",
+    "governance": false,
+    "proposed": "(a read \u2014 nothing was proposed)"
+  },
+  {
+    "path": "(end-of-run validation)",
+    "reason": "`.gestalt/1b37ebdc-09b8-4e2e-895a-f33dee6d755a/context_files.json` changed and is not in this node's `produces`",
+    "agent": "context-agent",
+    "governance": false,
+    "proposed": "(nothing was applied: a failed run applies nothing)"
+  }
+]
