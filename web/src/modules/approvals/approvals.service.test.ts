@@ -87,11 +87,16 @@ function makeEmployeeService(
 }
 
 describe('ApprovalsService', () => {
-  it('getQueue returns only non-own SUBMITTED rows with a null employeeName', async () => {
+  it('getQueue returns only non-own SUBMITTED rows, copying the name and the reversal flag', async () => {
     const getMe = vi.fn<IEmployeeService['getMe']>(() =>
       Promise.resolve(profile),
     );
-    const a = makeLeave({ id: 'leave-submitted', employeeId: 'emp-2' });
+    const a = makeLeave({
+      id: 'leave-submitted',
+      employeeId: 'emp-2',
+      employeeName: 'Grace Hopper',
+      reversed: true,
+    });
     const own = makeLeave({ id: 'leave-own', employeeId: profile.id });
     const draft = makeLeave({ id: 'leave-draft', status: LeaveStatus.DRAFT });
     const approved = makeLeave({
@@ -118,7 +123,8 @@ describe('ApprovalsService', () => {
     const expected: ApprovalsQueueItem = {
       requestId: a.id,
       employeeId: a.employeeId,
-      employeeName: null,
+      employeeName: 'Grace Hopper',
+      reversed: true,
       leaveTypeCode: a.leaveTypeCode,
       startDate: a.startDate,
       endDate: a.endDate,
@@ -127,8 +133,34 @@ describe('ApprovalsService', () => {
     expect(getMe).toHaveBeenCalledTimes(1);
     expect(list).toHaveBeenCalledTimes(1);
     expect(result).toEqual([expected]);
-    expect(result[0].employeeName).toBeNull();
+    expect(result[0].employeeName).toBe('Grace Hopper');
+    expect(result[0].reversed).toBe(true);
     expect(result[0].status).toBe(LeaveStatus.SUBMITTED);
+  });
+
+  it('getQueue keeps a null employeeName when the list row could not resolve one', async () => {
+    const getMe = vi.fn<IEmployeeService['getMe']>(() =>
+      Promise.resolve(profile),
+    );
+    const unresolved = makeLeave({
+      id: 'leave-submitted',
+      employeeId: 'emp-2',
+      employeeName: null,
+      reversed: false,
+    });
+    const list = vi.fn<ILeaveService['list']>(() =>
+      Promise.resolve([unresolved]),
+    );
+    const service = new ApprovalsService(
+      makeLeaveService({ list }),
+      makeEmployeeService(getMe),
+    );
+
+    const result = await service.getQueue();
+
+    expect(result).toHaveLength(1);
+    expect(result[0].employeeName).toBeNull();
+    expect(result[0].reversed).toBe(false);
   });
 
   it('getQueue applies the same SUBMITTED/non-own filter for an ADMIN profile', async () => {
@@ -170,6 +202,7 @@ describe('ApprovalsService', () => {
         requestId: 'leave-submitted',
         employeeId: 'emp-2',
         employeeName: null,
+        reversed: false,
         leaveTypeCode: LeaveTypeCode.ANNUAL,
         startDate: new Date('2024-07-01T00:00:00.000Z'),
         endDate: new Date('2024-07-05T00:00:00.000Z'),

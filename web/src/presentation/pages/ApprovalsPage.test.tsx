@@ -16,6 +16,7 @@ function buildQueueItem(
     requestId: 'req-1',
     employeeId: 'employee-12345678',
     employeeName: null,
+    reversed: false,
     leaveTypeCode: LeaveTypeCode.ANNUAL,
     startDate: new Date('2025-01-01T00:00:00.000Z'),
     endDate: new Date('2025-01-03T00:00:00.000Z'),
@@ -90,12 +91,13 @@ describe('ApprovalsPage', () => {
     expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
   });
 
-  it('renders each queued request with the truncated monospace employee id, leave type, dates, and a detail link', async () => {
+  it('renders the employee display name when the queue item carries one', async () => {
     const approvalsService = buildApprovalsService({
       getQueue: vi.fn().mockResolvedValue([
         buildQueueItem({
           requestId: 'req-1',
           employeeId: 'employee-12345678',
+          employeeName: 'Grace Hopper',
           leaveTypeCode: LeaveTypeCode.ANNUAL,
           startDate: new Date('2025-01-01T00:00:00.000Z'),
           endDate: new Date('2025-01-03T00:00:00.000Z'),
@@ -108,10 +110,9 @@ describe('ApprovalsPage', () => {
     const detailLink = await screen.findByRole('link', { name: 'View' });
     expect(detailLink).toHaveAttribute('href', '/leaves/req-1');
 
-    // Only the first 8 characters of the employee id are rendered, monospace.
-    const employeeCell = screen.getByText('employee');
+    const employeeCell = screen.getByText('Grace Hopper');
     expect(employeeCell).toHaveStyle({ fontFamily: 'monospace' });
-    expect(screen.queryByText('employee-12345678')).not.toBeInTheDocument();
+    expect(screen.queryByText('employee')).not.toBeInTheDocument();
 
     // Leave type and formatted dates are rendered for the row.
     expect(screen.getByText(LeaveTypeCode.ANNUAL)).toBeInTheDocument();
@@ -119,16 +120,40 @@ describe('ApprovalsPage', () => {
     expect(screen.getByText('2025-01-03')).toBeInTheDocument();
   });
 
-  it('renders the employee-names note in the UI', async () => {
+  it('falls back to the truncated monospace employee id when the name is null', async () => {
     const approvalsService = buildApprovalsService({
-      getQueue: vi.fn().mockResolvedValue([buildQueueItem()]),
+      getQueue: vi.fn().mockResolvedValue([
+        buildQueueItem({
+          requestId: 'req-1',
+          employeeId: 'employee-12345678',
+          employeeName: null,
+        }),
+      ]),
     });
 
     renderPage(approvalsService);
 
-    expect(
-      await screen.findByText('employee names require an API change'),
-    ).toBeInTheDocument();
+    // Only the first 8 characters of the employee id are rendered, monospace.
+    const employeeCell = await screen.findByText('employee');
+    expect(employeeCell).toHaveStyle({ fontFamily: 'monospace' });
+    expect(screen.queryByText('employee-12345678')).not.toBeInTheDocument();
+  });
+
+  it('renders a reversed pending row as CANCELLED', async () => {
+    const approvalsService = buildApprovalsService({
+      getQueue: vi.fn().mockResolvedValue([
+        buildQueueItem({
+          employeeName: 'Grace Hopper',
+          status: LeaveStatus.SUBMITTED,
+          reversed: true,
+        }),
+      ]),
+    });
+
+    renderPage(approvalsService);
+
+    expect(await screen.findByText(LeaveStatus.CANCELLED)).toBeInTheDocument();
+    expect(screen.queryByText(LeaveStatus.SUBMITTED)).not.toBeInTheDocument();
   });
 
   it('renders the error state when getQueue rejects', async () => {
@@ -147,7 +172,9 @@ describe('ApprovalsPage', () => {
       status: LeaveStatus.APPROVED,
       decidedAt: new Date('2025-01-10T00:00:00.000Z'),
     });
-    const getQueue = vi.fn().mockResolvedValue([buildQueueItem()]);
+    const getQueue = vi
+      .fn()
+      .mockResolvedValue([buildQueueItem({ employeeName: 'Grace Hopper' })]);
     const decide = vi.fn().mockResolvedValue(approvedView);
     const approvalsService = buildApprovalsService({ getQueue, decide });
 
@@ -157,6 +184,8 @@ describe('ApprovalsPage', () => {
 
     expect(decide).toHaveBeenCalledWith('req-1', 'approve');
     expect(await screen.findByText(LeaveStatus.APPROVED)).toBeInTheDocument();
+    // The decided row keeps the name the pending row displayed.
+    expect(screen.getByText('Grace Hopper')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
     expect(getQueue).toHaveBeenCalledTimes(1);

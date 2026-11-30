@@ -3,6 +3,7 @@ import type { IEmployeeService } from '../employee/index';
 import { LeaveStatus } from '../../shared/types/index';
 import type {
   LeaveTypeCode,
+  LeaveRequestListItem,
   LeaveRequestView,
   EmployeeProfile,
 } from '../../shared/types/index';
@@ -12,15 +13,18 @@ export type ApprovalDecision = 'approve' | 'reject';
 /**
  * Derived read-model projection of a leave request awaiting the signed-in
  * manager's decision. Never persisted: membership is computed from
- * `LeaveRequestView` rows whose status is SUBMITTED and whose requester is not
- * the signed-in viewer. While in the queue, `status` is always
- * `LeaveStatus.SUBMITTED` and `employeeName` is always `null` (the API
- * exposes no endpoint returning another employee's name).
+ * `LeaveRequestListItem` rows whose status is SUBMITTED and whose requester is
+ * not the signed-in viewer. While in the queue, `status` is always
+ * `LeaveStatus.SUBMITTED`; `employeeName` is copied from the source list row
+ * (the leave list read resolves the requester's display name and may leave it
+ * null) and `reversed` is copied from that same row as a read-only projection
+ * input, never written back.
  */
 export interface ApprovalsQueueItem {
   requestId: string;
   employeeId: string;
   employeeName: string | null;
+  reversed: boolean;
   leaveTypeCode: LeaveTypeCode;
   startDate: Date;
   endDate: Date;
@@ -54,23 +58,24 @@ export class ApprovalsService implements IApprovalsService {
 
   async getQueue(): Promise<ApprovalsQueueItem[]> {
     const profile: EmployeeProfile = await this.employeeService.getMe();
-    const requests: LeaveRequestView[] = await this.leaveService.list();
+    const requests: LeaveRequestListItem[] = await this.leaveService.list();
 
     return requests
       .filter(
-        (view) =>
-          view.status === LeaveStatus.SUBMITTED &&
-          view.employeeId !== profile.id,
+        (row) =>
+          row.status === LeaveStatus.SUBMITTED &&
+          row.employeeId !== profile.id,
       )
       .map(
-        (view): ApprovalsQueueItem => ({
-          requestId: view.id,
-          employeeId: view.employeeId,
-          employeeName: null,
-          leaveTypeCode: view.leaveTypeCode,
-          startDate: view.startDate,
-          endDate: view.endDate,
-          status: view.status,
+        (row): ApprovalsQueueItem => ({
+          requestId: row.id,
+          employeeId: row.employeeId,
+          employeeName: row.employeeName,
+          reversed: row.reversed,
+          leaveTypeCode: row.leaveTypeCode,
+          startDate: row.startDate,
+          endDate: row.endDate,
+          status: row.status,
         }),
       );
   }

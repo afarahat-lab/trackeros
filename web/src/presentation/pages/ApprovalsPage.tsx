@@ -6,6 +6,7 @@ import type {
   IApprovalsService,
 } from '../../modules/approvals/index';
 import type { LeaveRequestView } from '../../shared/types/index';
+import { displayLeaveStatus } from '../../modules/leave/index';
 import { formatUtcDate } from '../../shared/date/index';
 
 export interface ApprovalsPageProps {
@@ -15,11 +16,13 @@ export interface ApprovalsPageProps {
 /**
  * A queue row is either a pending item awaiting the signed-in approver's
  * decision, or the authoritative post-decision view returned by `decide`
- * (rendered verbatim once its request has been decided).
+ * (rendered verbatim once its request has been decided). The decided row
+ * carries the employee name the pending row displayed, because the decision
+ * response carries no name of its own.
  */
 type QueueRow =
   | { kind: 'pending'; item: ApprovalsQueueItem }
-  | { kind: 'decided'; view: LeaveRequestView };
+  | { kind: 'decided'; view: LeaveRequestView; employeeName: string | null };
 
 const employeeCellStyle: CSSProperties = { fontFamily: 'monospace' };
 
@@ -67,7 +70,7 @@ export function ApprovalsPage({
           ? current
           : current.map((row) =>
               row.kind === 'pending' && row.item.requestId === requestId
-                ? { kind: 'decided', view }
+                ? { kind: 'decided', view, employeeName: row.item.employeeName }
                 : row,
             ),
       );
@@ -105,11 +108,11 @@ export function ApprovalsPage({
         <tbody>
           {rows.map((row) => {
             if (row.kind === 'decided') {
-              const { view } = row;
+              const { view, employeeName } = row;
               return (
                 <tr key={view.id}>
                   <td style={employeeCellStyle}>
-                    {view.employeeId.slice(0, 8)}
+                    {employeeName ?? view.employeeId.slice(0, 8)}
                   </td>
                   <td>{view.leaveTypeCode}</td>
                   <td>{formatUtcDate(view.startDate)}</td>
@@ -117,7 +120,7 @@ export function ApprovalsPage({
                   <td>
                     <Link to={`/leaves/${view.id}`}>View</Link>
                   </td>
-                  <td>{view.status}</td>
+                  <td>{displayLeaveStatus(view.status, false)}</td>
                 </tr>
               );
             }
@@ -126,7 +129,7 @@ export function ApprovalsPage({
             return (
               <tr key={item.requestId}>
                 <td style={employeeCellStyle}>
-                  {item.employeeId.slice(0, 8)}
+                  {item.employeeName ?? item.employeeId.slice(0, 8)}
                 </td>
                 <td>{item.leaveTypeCode}</td>
                 <td>{formatUtcDate(item.startDate)}</td>
@@ -135,6 +138,7 @@ export function ApprovalsPage({
                   <Link to={`/leaves/${item.requestId}`}>View</Link>
                 </td>
                 <td>
+                  {displayLeaveStatus(item.status, item.reversed)}
                   <button
                     type="button"
                     onClick={() => {
@@ -157,7 +161,6 @@ export function ApprovalsPage({
           })}
         </tbody>
       </table>
-      <p>employee names require an API change</p>
     </div>
   );
 }
