@@ -1,0 +1,163 @@
+{
+  "successCriteria": [
+    {
+      "description": "LeaveListPage's list state is typed as the Phase 3 list projection `LeaveRequestListItem[]` (from web/src/shared/types/index.ts) rather than `LeaveRequestView[]`, and the page typechecks under strict TS against `ILeaveService.list(): Promise<LeaveRequestListItem[]>` with no cast and no `any`.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "Each rendered list row's status text is the value returned by `displayLeaveStatus(request.status, request.reversed)` — a row with `reversed: true` renders `CANCELLED` even when its stored status is `APPROVED`.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "A row with `reversed: false` renders its own stored status unchanged (e.g. a stored `APPROVED` row renders `APPROVED`), and a request cancelled in place (`status: CANCELLED`, `reversed: false`) still renders `CANCELLED`.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "A reversed request appears exactly once in the rendered list — the page renders one row per element of the list it receives and introduces no duplication, filtering or re-derivation of rows.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The rendered status is the raw `LeaveStatus` enum value, exactly as every other status renders today: no human-readable label, no relabelling, no new formatting or casing introduced anywhere in the row.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "LeaveListPage.test.tsx (Vitest + @testing-library/react) covers all four cases — reversed row renders CANCELLED, non-reversed row renders its own status, in-place-cancelled row renders CANCELLED, reversed request appears exactly once — and the pre-existing page behaviours (Request leave link to /leaves/new, per-row detail link, loading / empty / error states) still pass.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "LeaveDetailPage and the `GET /leaves/:id` path are untouched: the detail page still renders the original request's own stored status (e.g. APPROVED) and no file outside LeaveListPage.tsx / LeaveListPage.test.tsx is modified by this phase.",
+      "testable": true,
+      "layer": "unit"
+    }
+  ],
+  "constraints": [
+    "Scope is exactly two files: web/src/presentation/pages/LeaveListPage.tsx and web/src/presentation/pages/LeaveListPage.test.tsx. No backend file, no API client, no service, no shared type, no route, and no other page may be modified in this phase.",
+    "The page must CALL the display rule, never re-express it: no inline `reversed ? CANCELLED : status`, no local helper, no second copy of the rule anywhere in the page or its test. The rule has exactly one home (web/src/modules/leave/leave.display.ts).",
+    "Module boundary: the page imports the rule through the web-leave module entry point (web/src/modules/leave/index.ts), not by reaching into web/src/modules/leave/leave.display.ts directly (AGENTS.md 'Architecture rules' rule 1).",
+    "No new dependency edge is introduced: web-presentation-pages already depends on web-leave and web-shared-types. The page must not import from web-approvals, web-employee, or any backend module.",
+    "The page must not mutate the row or write the displayed value back: `request.status` stays the STORED status (GP-008) and `reversed` is read-only projection data. No client-side filtering, sorting or re-derivation of rows by displayed status.",
+    "The page's existing public contract is preserved: the same props interface (an injected ILeaveService), the same mount site in web/src/presentation/App.tsx, the same loading / empty / error rendering, the same per-row detail link and the same 'Request leave' link. No new prop, no new state, no new route, no auth or role branching added to the page.",
+    "Tests for the web root use Vitest with @testing-library/react and MemoryRouter (not Jest), and the existing fake-service / fixture-builder pattern in LeaveListPage.test.tsx is extended rather than replaced. No `any` (HARNESS constraint 'no-any'); strict TypeScript with strict null checks.",
+    "No new formatting, labelling, i18n or status-to-text mapping is introduced; the row's status is interpolated as the raw enum value exactly as it is today, and the existing date rendering (formatUtcDate) is unchanged."
+  ],
+  "outOfScope": [
+    "LeaveDetailPage and the `GET /leaves/:id` read: deliberately untouched, so the detail page keeps showing the original request's own stored status (APPROVED).",
+    "ApprovalsPage and the approvals queue rendering (Phase 4), including the employee-name cell and its truncated-id fallback.",
+    "The web wire contract and the display rule itself (Phase 3): LeaveRequestListItem in web/src/shared/types/index.ts, IApiClient.getLeaves, ILeaveService.list and displayLeaveStatus are consumed here, not created or changed.",
+    "All backend work (Phases 1–2): the reversal-aware GET /leaves read, the reversal exclusion, employeeName attachment, and the employee display-name policy.",
+    "Human-readable status labels, i18n, status badges/colours, or any change to how statuses are presented beyond substituting the display-rule value for the stored one.",
+    "Rendering `employeeName` in the leave list, and any change to the `?status=` filter semantics (which remain STORED-status semantics, decided by the owner 2026-11-30)."
+  ],
+  "ambiguities": [
+    {
+      "description": "The criterion 'a reversed request appears exactly once in the list' can be read two ways: (a) the page must not duplicate or re-derive rows, and the one-row-per-request guarantee comes from the backend read (Phase 2's reversal exclusion); or (b) the page itself must de-duplicate by request id.",
+      "options": [
+        "(a) Page renders one row per element received; the test asserts the page adds no duplicate (the backend already excludes reversal rows)",
+        "(b) The page de-duplicates rows by id before rendering"
+      ],
+      "impactIfWrong": "low"
+    }
+  ],
+  "entityInvariants": [
+    {
+      "entity": "LeaveRequestListItem (web/src/shared/types/index.ts)",
+      "mustExistOrExtend": true,
+      "invariant": "Read-only list projection, one element per leave request. Its `status` is the STORED status and its `reversed` / `reversedAt` are derived projection data; the page reads them and never writes back, mutates, or persists them. The page must not narrow, widen or re-declare this type."
+    },
+    {
+      "entity": "LeaveStatusDisplay / displayLeaveStatus (web/src/modules/leave/leave.display.ts)",
+      "mustExistOrExtend": true,
+      "invariant": "The ONE home of the reversal display rule: a pure, total projection of (status, reversed) onto the raw LeaveStatus enum — CANCELLED when reversed is true, otherwise the row's own status. It relabels nothing, mutates nothing, throws nothing, and is never re-implemented or branched around by a consumer."
+    },
+    {
+      "entity": "LeaveListPage presentation state",
+      "mustExistOrExtend": true,
+      "invariant": "The list state is either null (loading) or a LeaveRequestListItem[]; the four mutually exclusive render states (loading, error, empty, populated) are preserved, and the populated state renders exactly one row per element of the received list, in the order received."
+    }
+  ],
+  "interfaceConstraints": [
+    {
+      "operation": "LeaveListPage renders the leave list (existing page, existing injected ILeaveService prop)",
+      "authRule": "No auth or role logic in the page: access stays with the existing route guard (RequireAuth) and identity comes from the injected service. The page adds no role branching and no new prop.",
+      "idempotent": true,
+      "errorSemantics": "A rejected list() call keeps today's behaviour: the error message is surfaced in the existing alert region and no rows are rendered. No new error type, no rethrow, no unhandled rejection (GP-006)."
+    },
+    {
+      "operation": "displayLeaveStatus(status, reversed) is invoked once per rendered row with that row's own stored status and reversal flag",
+      "authRule": "None — pure client-side projection, no identity or permission input.",
+      "idempotent": true,
+      "errorSemantics": "Total and non-throwing: defined for every LeaveStatus value and both boolean values; it returns a LeaveStatus and never throws, so the page needs no guard or fallback around the call."
+    },
+    {
+      "operation": "ILeaveService.list() is consumed as the page's only data source for the list",
+      "authRule": "None added — the service already carries the bearer token and the backend applies role scoping; the page performs no additional filtering.",
+      "idempotent": true,
+      "errorSemantics": "The page consumes the returned LeaveRequestListItem[] verbatim: no mapping, no re-typing, no client-side filtering or de-duplication of rows."
+    }
+  ],
+  "consistencyRequirements": [
+    {
+      "requirement": "Import and call the existing display rule `displayLeaveStatus(status, reversed)` from the web-leave module entry point; do not re-declare, wrap or inline it.",
+      "referencePath": "web/src/modules/leave/leave.display.ts"
+    },
+    {
+      "requirement": "Type the page's list state with the existing `LeaveRequestListItem` projection (the same canonical name the backend uses) rather than `LeaveRequestView`.",
+      "referencePath": "web/src/shared/types/index.ts"
+    },
+    {
+      "requirement": "Match the existing row rendering in this page: the status is interpolated as the raw enum value in the same position and with the same surrounding markup as today, and the detail link / date rendering are unchanged.",
+      "referencePath": "web/src/presentation/pages/LeaveListPage.tsx"
+    },
+    {
+      "requirement": "Extend the existing test file's conventions — the `buildLeaveService` fake over `ILeaveService` and the fixture builder for list rows, rendered inside `MemoryRouter` with Vitest + @testing-library/react — rather than introducing a new harness.",
+      "referencePath": "web/src/presentation/pages/LeaveListPage.test.tsx"
+    },
+    {
+      "requirement": "Consume the list return type exactly as declared by the web leave service (`list(): Promise<LeaveRequestListItem[]>`); do not change that signature or add a method.",
+      "referencePath": "web/src/modules/leave/leave.service.ts"
+    },
+    {
+      "requirement": "Keep the page's props contract and mount site unchanged so the existing composition in the app router continues to compile and render.",
+      "referencePath": "web/src/presentation/App.tsx"
+    }
+  ],
+  "integrationPoints": [
+    {
+      "target": "web/src/modules/leave/index.ts (web-leave module entry point exporting displayLeaveStatus)",
+      "why": "The page's only permitted import surface for the display rule; importing the file directly would breach the module boundary."
+    },
+    {
+      "target": "web/src/shared/types/index.ts (LeaveRequestListItem, LeaveStatus)",
+      "why": "Supplies the list row type the page's state is typed with and the enum whose raw value is rendered."
+    },
+    {
+      "target": "web/src/modules/leave/leave.service.ts (ILeaveService.list)",
+      "why": "The page's data source; its return type is what makes the list state LeaveRequestListItem[] and what carries `reversed` into the row."
+    },
+    {
+      "target": "web/src/presentation/App.tsx (LeaveListPage mount site)",
+      "why": "The page is composed here with an injected leaveService; the props contract must stay compatible so the app still typechecks and renders."
+    },
+    {
+      "target": "web/src/presentation/pages/LeaveListPage.test.tsx (Vitest suite for the page)",
+      "why": "The verification surface for this phase: the four reversal cases plus the preserved page behaviours are asserted here."
+    }
+  ],
+  "scope": {
+    "affectedDomains": [
+      "leave",
+      "web-presentation"
+    ],
+    "affectedLayers": [
+      "presentation"
+    ],
+    "isBreakingChange": false,
+    "estimatedComplexity": "small"
+  }
+}
