@@ -5,17 +5,17 @@
       "file": "tests/unit/modules/auth/auth.service.test.ts",
       "line": 68,
       "quoted_line": "    process.env.JWT_SECRET = 'unit-test-jwt-secret';",
-      "explanation": "Previously flagged on this phase and STILL PRESENT, unchanged. The line hardcodes a JWT signing secret literal ('unit-test-jwt-secret') into a committed source file. The only edit this phase made to this file was the unrelated addition of the `getEmployeeNamesByIds` stub at lines 56-58; the offending line itself is byte-identical to the one the prior gate reported, so the problem is not resolved. The value must be removed from the repository, rotated, and sourced from the project's secret store / test environment instead.",
-      "severity": "critical"
+      "explanation": "Previously flagged on this phase and STILL PRESENT, byte-identical. The line hardcodes a JWT signing secret literal ('unit-test-jwt-secret') into a committed source file. The only edit this phase made to this file was the unrelated addition of the `getEmployeeNamesByIds` stub, which does not touch this line. A secret that reached a commit is compromised even after the commit is reverted: remove it from the repository, ROTATE it, and move the value to the project's secret store.",
+      "severity": "high"
     },
     {
       "rule_id": "secret-scan/assigned-secret",
       "file": "tests/unit/modules/auth/auth.service.test.ts",
       "line": 78,
       "quoted_line": "      process.env.JWT_SECRET = originalJwtSecret;",
-      "explanation": "Previously flagged on this phase and STILL PRESENT, unchanged. This is the exact line the prior gate recorded (its masked quoted_line was `process.env.JWT_SECRET = or***************;`, i.e. the `originalJwtSecret` assignment). The line is byte-identical to the flagged state — nothing in this phase's diff touched it (the only change to this file was the unrelated `getEmployeeNamesByIds` stub) — so I cannot verify the flagged problem is gone and must report it again. The assignment to the secret-named environment variable is what the scanner matches; it should be removed from the committed source in favour of the project's secret store / test environment.",
-      "severity": "critical"
+      "explanation": "Previously flagged on this phase and STILL PRESENT, unchanged. This is the exact line the prior gate recorded (its masked quoted_line was `process.env.JWT_SECRET = or***************;`, i.e. the `originalJwtSecret` assignment). The line is byte-identical to the flagged source; the only edit this phase made to this file was the unrelated `getEmployeeNamesByIds` stub addition. Reported again because the specific problem at this line has not been verified gone.",
+      "severity": "high"
     }
   ],
-  "summary": "2 violations found — both previously-flagged hardcoded JWT secret assignments in tests/unit/modules/auth/auth.service.test.ts (lines 68 and 78) remain present and unchanged; all other rules (data-access layering, layer adjacency, dependency direction, error handling, symbol ownership) pass on this phase's changed files."
+  "summary": "2 findings: both previously flagged secret-scan/assigned-secret lines in tests/unit/modules/auth/auth.service.test.ts (lines 68, 78) remain present and unchanged; all other rules (data-access layering, dependency direction, error handling, symbol ownership) pass on the phase's changed files."
 }
