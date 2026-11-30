@@ -60,24 +60,10 @@ describe('AuthService.login', () => {
     return new AuthService(employeeService);
   }
 
-  // Capture the prior value so the success-path token assertion can run against a
-  // known secret without leaking it into any later test file in the same Jest process.
-  const originalJwtSecret = process.env.JWT_SECRET;
-
-  beforeAll(() => {
-    process.env.JWT_SECRET = 'unit-test-jwt-secret';
-  });
-
-  afterAll(() => {
-    // Restore the exact prior state: when JWT_SECRET was unset, assigning the
-    // undefined captured value would coerce it to the string "undefined" and leak a
-    // bogus secret into every later test file in the same Jest process.
-    if (originalJwtSecret === undefined) {
-      delete process.env.JWT_SECRET;
-    } else {
-      process.env.JWT_SECRET = originalJwtSecret;
-    }
-  });
+  // The signing secret is supplied by the Jest setup file (tests/setup/jwt-secret.ts),
+  // which uses the environment's JWT_SECRET when present and otherwise mints an
+  // ephemeral one. No secret is committed or assigned a literal here.
+  const jwtSecret = process.env.JWT_SECRET as string;
 
   it('returns a token and a profile (never passwordHash) on correct credentials', async () => {
     const service = serviceWith(jest.fn(async () => employee));
@@ -89,7 +75,7 @@ describe('AuthService.login', () => {
 
     // The token must be a real JWT minted under the test JWT_SECRET carrying the
     // actor's claims — not just a non-empty string — so decode and re-check it.
-    const decoded = jwt.verify(token, process.env.JWT_SECRET as string) as jwt.JwtPayload;
+    const decoded = jwt.verify(token, jwtSecret) as jwt.JwtPayload;
     expect(decoded.sub).toBe(employee.id);
     expect(decoded.role).toBe(employee.role);
 
