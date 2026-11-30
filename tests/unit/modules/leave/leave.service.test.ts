@@ -4,6 +4,7 @@ import {
   LeaveActor,
   ILeaveRepository,
   LeaveRequest,
+  LeaveRequestListItem,
   CreateLeaveRequestInput,
 } from '../../../../src/modules/leave';
 import {
@@ -44,6 +45,7 @@ import {
   EmploymentStatus,
   CreateLeaveRequestDto,
   UpdateLeaveRequestDto,
+  LeaveRequestQueryParams,
   EmployeeProfile,
 } from '../../../../src/shared/types';
 
@@ -57,6 +59,7 @@ class FakeLeaveRepository implements ILeaveRepository {
   updateCalls: { id: string; changes: UpdateLeaveRequestDto; client?: PoolClient }[] = [];
   findByIdCalls: { id: string; client?: PoolClient }[] = [];
   findReversesCalls: { reversesRequestId: string; client?: PoolClient }[] = [];
+  findByQueryCalls: LeaveRequestQueryParams[] = [];
   private idCounter = 0;
 
   async create(input: CreateLeaveRequestInput, client?: PoolClient): Promise<LeaveRequest> {
@@ -94,8 +97,25 @@ class FakeLeaveRepository implements ILeaveRepository {
     return { ...this.rows[index] };
   }
 
-  async findByQuery(): Promise<LeaveRequest[]> {
-    return [...this.rows];
+  async findByQuery(params: LeaveRequestQueryParams = {}): Promise<LeaveRequestListItem[]> {
+    this.findByQueryCalls.push(params);
+    return this.rows
+      .filter((row) => row.reversesRequestId === null)
+      .filter((row) => params.status === undefined || row.status === params.status)
+      .filter(
+        (row) => params.employeeIds === undefined || params.employeeIds.includes(row.employeeId)
+      )
+      .map((row) => {
+        // The reversal ROLE of this request, if any: its existence populates
+        // `reversed`, its cancelledAt populates `reversedAt`.
+        const reversal = this.rows.find((candidate) => candidate.reversesRequestId === row.id);
+        return {
+          ...row,
+          employeeName: null,
+          reversed: reversal !== undefined,
+          reversedAt: reversal?.cancelledAt ? reversal.cancelledAt.toISOString() : null,
+        };
+      });
   }
 }
 
@@ -495,6 +515,78 @@ describe('LeaveService', () => {
     it('propagates ConflictError from validateLeaveRequest (insufficient balance)', async () => {
       validationService.error = new ConflictError('Insufficient leave balance');
       await expect(service.create(makeActor(), makeDto())).rejects.toThrow(ConflictError);
+    });
+  });
+
+  describe('list', () => {
+    const manager = makeActor({ id: MANAGER_ID, role: EmployeeRole.MANAGER });
+
+    it('returns one row per request with the reversal projection on the original', async () => {
+      await repository.create(makeRequest({ id: 'lr-1', status: LeaveStatus.APPROVED }));
+      const reversedAt = new Date('2024-07-01T12:00:00Z');
+      // The reversal ROLE: a row referencing the original, carrying its own cancelledAt.
+      await repository.create(
+        makeRequest({
+          id: 'lr-reversal',
+          status: LeaveStatus.CANCELLED,
+          cancelledBy: MANAGER_ID,
+          cancelledAt: reversedAt,
+          reversesRequestId: 'lr-1',
+        })
+      );
+
+      const rows = await service.list(makeActor(), {});
+
+      // ONE row per request: the reversal row itself is excluded.
+      expect(rows).toHaveLength(1);
+      expect(rows.map((row) => row.id)).toEqual(['lr-1']);
+      expect(rows[0].reversed).toBe(true);
+      expect(rows[0].reversedAt).toBe(reversedAt.toISOString());
+      // The stored status of the original is untouched (GP-008).
+      expect(rows[0].status).toBe(LeaveStatus.APPROVED);
+    });
+
+    it('leaves reversed false and reversedAt null for a request with no reversal row', async () => {
+      await repository.create(makeRequest({ id: 'lr-1' }));
+
+      const rows = await service.list(makeActor(), {});
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0].reversed).toBe(false);
+      expect(rows[0].reversedAt).toBeNull();
+    });
+
+    it('attaches employeeName from the employee service', async () => {
+      await repository.create(makeRequest({ id: 'lr-1' }));
+
+      const rows = await service.list(makeActor(), {});
+
+      expect(rows[0].employeeName).toBe('Ada Lovelace');
+    });
+
+    it('keeps employeeName null when the lookup omits the employeeId', async () => {
+      await repository.create(makeRequest({ id: 'lr-1', employeeId: 'ghost-employee' }));
+
+      // ADMIN scoping applies no employeeIds filter, so the unresolved id reaches the
+      // name lookup and comes back omitted from the Map.
+      const rows = await service.list(makeActor({ role: EmployeeRole.ADMIN }), {});
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0].employeeName).toBeNull();
+    });
+
+    it('keeps the MANAGER scoping and resolves names over the distinct employeeIds', async () => {
+      await repository.create(makeRequest({ id: 'lr-1', employeeId: REQUESTER_ID }));
+      await repository.create(makeRequest({ id: 'lr-2', employeeId: MANAGER_ID }));
+      await repository.create(makeRequest({ id: 'lr-3', employeeId: 'outsider' }));
+
+      const rows = await service.list(manager, {});
+
+      // The scoping filter reached the repository; the fake honours it as the SQL does.
+      expect(repository.findByQueryCalls).toHaveLength(1);
+      const scopedIds = repository.findByQueryCalls[0].employeeIds ?? [];
+      expect(new Set(scopedIds)).toEqual(new Set([MANAGER_ID, REQUESTER_ID]));
+      expect(rows.map((row) => row.id).sort()).toEqual(['lr-1', 'lr-2']);
     });
   });
 

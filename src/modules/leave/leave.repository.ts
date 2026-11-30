@@ -8,13 +8,16 @@ import {
   LeaveTypeCode,
   UpdateLeaveRequestDto,
 } from '../../shared/types';
-import { CreateLeaveRequestInput, LeaveRequest } from './leave.model';
+import { CreateLeaveRequestInput, LeaveRequest, LeaveRequestListItem } from './leave.model';
 
 export interface ILeaveRepository {
   create(input: CreateLeaveRequestInput, client?: PoolClient): Promise<LeaveRequest>;
   findById(id: string, client?: PoolClient): Promise<LeaveRequest | null>;
   update(id: string, changes: UpdateLeaveRequestDto, client?: PoolClient): Promise<LeaveRequest>;
-  findByQuery(params: LeaveRequestQueryParams, client?: PoolClient): Promise<LeaveRequest[]>;
+  findByQuery(
+    params: LeaveRequestQueryParams,
+    client?: PoolClient
+  ): Promise<LeaveRequestListItem[]>;
   findByReversesRequestId(
     reversesRequestId: string,
     client?: PoolClient
@@ -39,10 +42,24 @@ interface LeaveRequestRow {
   reverses_request_id: string | null;
 }
 
+/**
+ * A list row: the `leave_requests` row plus the id and `cancelled_at` of the reversal
+ * row that references it (null when the request has not been reversed).
+ */
+interface LeaveRequestListRow extends LeaveRequestRow {
+  reversed_id: string | null;
+  reversed_cancelled_at: Date | null;
+}
+
 const COLUMNS =
   'id, employee_id, leave_type_code, start_date, end_date, requested_days, reason, ' +
   'status, approver_id, approval_comment, submitted_at, decided_at, cancelled_by, cancelled_at, ' +
   'reverses_request_id';
+
+/** The same columns, qualified with the `lr` alias the list read's self-join requires. */
+const LIST_COLUMNS = COLUMNS.split(', ')
+  .map((column) => `lr.${column}`)
+  .join(', ');
 
 type UpdateField = keyof UpdateLeaveRequestDto;
 
@@ -74,6 +91,20 @@ function mapRow(row: LeaveRequestRow): LeaveRequest {
     cancelledBy: row.cancelled_by,
     cancelledAt: row.cancelled_at,
     reversesRequestId: row.reverses_request_id,
+  };
+}
+
+/**
+ * The list projection: the mapped request plus the reversal projection. `reversedAt`
+ * is the reversal row's `cancelled_at` as ISO-8601 UTC — null when the request has not
+ * been reversed, and possibly null even when `reversed` is true.
+ */
+function mapListRow(row: LeaveRequestListRow): LeaveRequestListItem {
+  return {
+    ...mapRow(row),
+    employeeName: null,
+    reversed: row.reversed_id !== null,
+    reversedAt: row.reversed_cancelled_at ? row.reversed_cancelled_at.toISOString() : null,
   };
 }
 
@@ -161,47 +192,62 @@ export class PgLeaveRequestRepository implements ILeaveRepository {
     return mapRow(result.rows[0]);
   }
 
+  /**
+   * Read-only list read: ONE ROW PER REQUEST. The reversal exclusion lives here, in the
+   * row read — a `leave_requests` row whose `reverses_request_id` is non-null is the
+   * reversal ROLE of an existing request (it stays in the database and in the audit
+   * trail), so it is filtered out and its `id`/`cancelled_at` are joined back onto the
+   * original row instead. The `reverses_request_id` UNIQUE index makes that self-join
+   * 1:1, so LIMIT/OFFSET count requests. Every column is `lr`-qualified because the
+   * self-join makes bare names ambiguous.
+   *
+   * The `status` filter is the STORED status: `?status=CANCELLED` returns only in-place
+   * cancellations, and a reversed request (stored APPROVED) is returned by
+   * `?status=APPROVED`.
+   */
   async findByQuery(
     params: LeaveRequestQueryParams,
     client?: PoolClient
-  ): Promise<LeaveRequest[]> {
-    const conditions: string[] = [];
+  ): Promise<LeaveRequestListItem[]> {
+    const conditions: string[] = ['lr.reverses_request_id IS NULL'];
     const values: unknown[] = [];
 
     if (params.status !== undefined) {
       values.push(params.status);
-      conditions.push(`status = $${values.length}`);
+      conditions.push(`lr.status = $${values.length}`);
     }
     if (params.leaveTypeCode !== undefined) {
       values.push(params.leaveTypeCode);
-      conditions.push(`leave_type_code = $${values.length}`);
+      conditions.push(`lr.leave_type_code = $${values.length}`);
     }
     if (params.startDateFrom !== undefined) {
       values.push(params.startDateFrom);
-      conditions.push(`start_date >= $${values.length}`);
+      conditions.push(`lr.start_date >= $${values.length}`);
     }
     if (params.startDateTo !== undefined) {
       values.push(params.startDateTo);
-      conditions.push(`start_date <= $${values.length}`);
+      conditions.push(`lr.start_date <= $${values.length}`);
     }
     if (params.endDateFrom !== undefined) {
       values.push(params.endDateFrom);
-      conditions.push(`end_date >= $${values.length}`);
+      conditions.push(`lr.end_date >= $${values.length}`);
     }
     if (params.endDateTo !== undefined) {
       values.push(params.endDateTo);
-      conditions.push(`end_date <= $${values.length}`);
+      conditions.push(`lr.end_date <= $${values.length}`);
     }
     if (params.employeeIds !== undefined && params.employeeIds.length > 0) {
       values.push(params.employeeIds);
-      conditions.push(`employee_id = ANY($${values.length})`);
+      conditions.push(`lr.employee_id = ANY($${values.length})`);
     }
 
-    let query = `SELECT ${COLUMNS} FROM leave_requests`;
-    if (conditions.length > 0) {
-      query += ` WHERE ${conditions.join(' AND ')}`;
-    }
-    query += ' ORDER BY start_date DESC';
+    const listColumns =
+      `${LIST_COLUMNS}, rev.id AS reversed_id, rev.cancelled_at AS reversed_cancelled_at`;
+    let query =
+      `SELECT ${listColumns} FROM leave_requests lr ` +
+      'LEFT JOIN leave_requests rev ON rev.reverses_request_id = lr.id ' +
+      `WHERE ${conditions.join(' AND ')}`;
+    query += ' ORDER BY lr.start_date DESC';
 
     if (params.limit !== undefined) {
       values.push(params.limit);
@@ -212,7 +258,7 @@ export class PgLeaveRequestRepository implements ILeaveRepository {
       query += ` OFFSET $${values.length}`;
     }
 
-    const result: QueryResult<LeaveRequestRow> = await this.db(client).query(query, values);
-    return result.rows.map(mapRow);
+    const result: QueryResult<LeaveRequestListRow> = await this.db(client).query(query, values);
+    return result.rows.map(mapListRow);
   }
 }

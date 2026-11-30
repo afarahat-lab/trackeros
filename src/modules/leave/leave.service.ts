@@ -26,7 +26,7 @@ import { IValidationService, ValidationService } from '../validation';
 import { IEmployeeService, EmployeeService, PgEmployeeRepository } from '../employee';
 import { IPolicyService, createPolicyService } from '../policy';
 import { ILeaveRepository, PgLeaveRequestRepository } from './leave.repository';
-import { CreateLeaveRequestInput, LeaveRequest } from './leave.model';
+import { CreateLeaveRequestInput, LeaveRequest, LeaveRequestListItem } from './leave.model';
 import { LEAVE_REQUEST_ENTITY_TYPE } from '../../shared/types';
 import { startOfUtcDay, addMonths, periodContaining } from '../../shared/date';
 
@@ -45,7 +45,7 @@ export interface ILeaveService {
   approve(actor: LeaveActor, requestId: string): Promise<LeaveRequest>;
   reject(actor: LeaveActor, requestId: string): Promise<LeaveRequest>;
   cancel(actor: LeaveActor, requestId: string): Promise<LeaveRequest>;
-  list(actor: LeaveActor, params: LeaveRequestQueryParams): Promise<LeaveRequest[]>;
+  list(actor: LeaveActor, params: LeaveRequestQueryParams): Promise<LeaveRequestListItem[]>;
   getById(actor: LeaveActor, requestId: string): Promise<LeaveRequest>;
   getHistory(actor: LeaveActor, requestId: string): Promise<AuditLog[]>;
 }
@@ -440,7 +440,16 @@ export class LeaveService implements ILeaveService {
     });
   }
 
-  async list(actor: LeaveActor, params: LeaveRequestQueryParams): Promise<LeaveRequest[]> {
+  /**
+   * Read-only, non-transactional list read: role scoping narrows the result set (EMPLOYEE
+   * self, MANAGER self + direct reports, ADMIN all), then the display names are attached
+   * from the employee module over the DISTINCT employeeIds of the returned rows. Rows the
+   * lookup omits keep `employeeName = null` — the leave module never composes a name.
+   */
+  async list(
+    actor: LeaveActor,
+    params: LeaveRequestQueryParams
+  ): Promise<LeaveRequestListItem[]> {
     this.assertAuthenticated(actor);
 
     const query: LeaveRequestQueryParams = { ...params };
@@ -452,7 +461,11 @@ export class LeaveService implements ILeaveService {
     }
     // ADMIN: no employeeIds filter — sees every request.
 
-    return this.repository.findByQuery(query);
+    const rows = await this.repository.findByQuery(query);
+    const employeeIds = [...new Set(rows.map((row) => row.employeeId))];
+    const names = await this.employeeService.getEmployeeNamesByIds(employeeIds);
+
+    return rows.map((row) => ({ ...row, employeeName: names.get(row.employeeId) ?? null }));
   }
 
   async getById(actor: LeaveActor, requestId: string): Promise<LeaveRequest> {
