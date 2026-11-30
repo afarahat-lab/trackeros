@@ -1,6 +1,6 @@
 {
   "scope": "phase 1",
-  "attempts": 2,
+  "attempts": 3,
   "findings": [
     {
       "rule_id": "secret-scan/assigned-secret",
@@ -12,7 +12,7 @@
       "agent_role": "",
       "status": "open",
       "first_seen_attempt": 1,
-      "last_seen_attempt": 2,
+      "last_seen_attempt": 3,
       "fixed_at_attempt": null,
       "file_digest": "97c26702577b58e694b02c94e2587a50",
       "approval_item": "",

@@ -3,19 +3,19 @@
     {
       "rule_id": "secret-scan/assigned-secret",
       "file": "tests/unit/modules/auth/auth.service.test.ts",
-      "line": 68,
-      "quoted_line": "    process.env.JWT_SECRET = 'unit-test-jwt-secret';",
-      "explanation": "Previously flagged on this phase and STILL PRESENT, byte-identical. The line hardcodes a JWT signing secret literal ('unit-test-jwt-secret') into a committed source file. The only edit this phase made to this file was the unrelated addition of the `getEmployeeNamesByIds` stub, which does not touch this line. A secret that reached a commit is compromised even after the commit is reverted: remove it from the repository, ROTATE it, and move the value to the project's secret store.",
+      "line": 78,
+      "quoted_line": "      process.env.JWT_SECRET = originalJwtSecret;",
+      "explanation": "Previously flagged on this phase and STILL PRESENT, unchanged. This is the exact line the prior gate recorded (its masked quoted_line was `process.env.JWT_SECRET = or***************;`, i.e. the `originalJwtSecret` assignment). The line is byte-identical to the flagged line; the phase's only edit to this file was the unrelated `getEmployeeNamesByIds` stub addition. A credential assignment committed to source is compromised even after the commit is reverted — remove it from the repository, ROTATE it, and move the value to the project's secret store.",
       "severity": "high"
     },
     {
       "rule_id": "secret-scan/assigned-secret",
       "file": "tests/unit/modules/auth/auth.service.test.ts",
-      "line": 78,
-      "quoted_line": "      process.env.JWT_SECRET = originalJwtSecret;",
-      "explanation": "Previously flagged on this phase and STILL PRESENT, unchanged. This is the exact line the prior gate recorded (its masked quoted_line was `process.env.JWT_SECRET = or***************;`, i.e. the `originalJwtSecret` assignment). The line is byte-identical to the flagged source; the only edit this phase made to this file was the unrelated `getEmployeeNamesByIds` stub addition. Reported again because the specific problem at this line has not been verified gone.",
+      "line": 68,
+      "quoted_line": "    process.env.JWT_SECRET = 'unit-test-jwt-secret';",
+      "explanation": "Previously flagged on this phase and STILL PRESENT, byte-identical. The line hardcodes a JWT signing secret literal ('unit-test-jwt-secret') into a committed source file. The only edit this phase made to this file was the unrelated addition of the `getEmployeeNamesByIds` stub; the secret assignment at this line is unchanged. A secret that reached a commit is compromised even after the commit is reverted — remove it from the repository, ROTATE it, and move the value to the project's secret store.",
       "severity": "high"
     }
   ],
-  "summary": "2 findings: both previously flagged secret-scan/assigned-secret lines in tests/unit/modules/auth/auth.service.test.ts (lines 68, 78) remain present and unchanged; all other rules (data-access layering, dependency direction, error handling, symbol ownership) pass on the phase's changed files."
+  "summary": "2 violations found — both previously flagged secret-scan/assigned-secret findings in tests/unit/modules/auth/auth.service.test.ts (lines 68 and 78) remain present, byte-identical; no other rule violations in the phase's changed files."
 }
