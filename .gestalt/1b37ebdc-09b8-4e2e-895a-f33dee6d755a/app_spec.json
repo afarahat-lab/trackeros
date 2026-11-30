@@ -1,0 +1,267 @@
+{
+  "dependencyMap": [
+    {
+      "source": "leave",
+      "target": "employee"
+    },
+    {
+      "source": "employee",
+      "target": "shared-types"
+    },
+    {
+      "source": "leave",
+      "target": "shared-types"
+    },
+    {
+      "source": "web-leave",
+      "target": "web-infrastructure-api"
+    },
+    {
+      "source": "web-infrastructure-api",
+      "target": "web-shared-types"
+    },
+    {
+      "source": "web-employee",
+      "target": "web-infrastructure-api"
+    },
+    {
+      "source": "web-leave",
+      "target": "web-shared-types"
+    },
+    {
+      "source": "web-approvals",
+      "target": "web-leave"
+    },
+    {
+      "source": "web-employee",
+      "target": "web-shared-types"
+    },
+    {
+      "source": "web-approvals",
+      "target": "web-shared-types"
+    },
+    {
+      "source": "web-approvals",
+      "target": "web-employee"
+    },
+    {
+      "source": "web-presentation-pages",
+      "target": "web-leave"
+    },
+    {
+      "source": "web-presentation-pages",
+      "target": "web-approvals"
+    },
+    {
+      "source": "web-presentation-pages",
+      "target": "web-shared-types"
+    }
+  ],
+  "modules": [
+    {
+      "name": "leave",
+      "path": "src/modules/leave/",
+      "owns": [
+        "LeaveRequest (unchanged entity)",
+        "CreateLeaveRequestInput",
+        "LeaveRequestListRow (NEW read model: LeaveRequest + reversed + reversedAt)",
+        "LeaveRequestListItem (NEW read model: LeaveRequestListRow + employeeName)",
+        "ILeaveRepository.findByQuery (reversal-excluding row read)",
+        "PgLeaveRequestRepository",
+        "ILeaveService.list",
+        "LeaveService",
+        "leaveRoutes (GET /leaves)"
+      ]
+    },
+    {
+      "name": "employee",
+      "path": "src/modules/employee/",
+      "owns": [
+        "IEmployeeService.getEmployeeNamesByIds (NEW)",
+        "EmployeeService.getEmployeeNamesByIds",
+        "the display-name policy firstName + ' ' + lastName",
+        "IEmployeeRepository / PgEmployeeRepository (unchanged)"
+      ]
+    },
+    {
+      "name": "web-shared-types",
+      "path": "web/src/shared/types/",
+      "owns": [
+        "LeaveRequestListRow (NEW: LeaveRequestView + reversed + reversedAt + employeeName)",
+        "LeaveRequestView (unchanged single-read / write-response shape)",
+        "enums (LeaveStatus, LeaveTypeCode, EmployeeRole, EmploymentStatus, AuthSessionStatus)",
+        "EmployeeProfile, LeaveBalanceView, LoginResponse, CreateLeaveRequestInput"
+      ]
+    },
+    {
+      "name": "shared-types",
+      "path": "src/shared/types/",
+      "owns": [
+        "canonical enums (LeaveStatus, LeaveTypeCode, EmployeeRole, AuditAction, NotificationStatus, EmploymentStatus)",
+        "cross-module DTOs (CreateLeaveRequestDto, UpdateLeaveRequestDto, LeaveRequestQueryParams, EmployeeProfile)",
+        "requestedDays",
+        "LEAVE_REQUEST_ENTITY_TYPE"
+      ]
+    },
+    {
+      "name": "web-leave",
+      "path": "web/src/modules/leave/",
+      "owns": [
+        "ILeaveService.list (return type becomes LeaveRequestListRow[])",
+        "LeaveService",
+        "getAvailableLeaveActions / canApproveLeave",
+        "validateLeaveRequestInput",
+        "IBalanceService / BalanceService"
+      ]
+    },
+    {
+      "name": "web-infrastructure-api",
+      "path": "web/src/infrastructure/api/",
+      "owns": [
+        "IApiClient.getLeaves (return type becomes LeaveRequestListRow[])",
+        "ApiClient",
+        "ApiError",
+        "ITokenStorage / TokenStorage"
+      ]
+    },
+    {
+      "name": "web-approvals",
+      "path": "web/src/modules/approvals/",
+      "owns": [
+        "IApprovalsService",
+        "ApprovalsService",
+        "ApprovalsQueueItem (employeeName populated from the row; gains reversed)"
+      ]
+    },
+    {
+      "name": "web-employee",
+      "path": "web/src/modules/employee/",
+      "owns": [
+        "IEmployeeService.getMe() (unchanged - the name travels with the row, never fetched per row by the client)"
+      ]
+    },
+    {
+      "name": "web-presentation-pages",
+      "path": "web/src/presentation/pages/",
+      "owns": [
+        "displayLeaveStatus (NEW - the single display rule: reversed -> CANCELLED, else the raw enum)",
+        "LeaveListPage",
+        "ApprovalsPage",
+        "DashboardPage, LeaveDetailPage, RequestLeavePage, LoginPage (unchanged)"
+      ]
+    }
+  ],
+  "openQuestions": [
+    {
+      "question": "How does the employee module resolve display names for a batch of employee ids — one IEmployeeRepository.findById per id, or a new batch read on IEmployeeRepository?",
+      "impact": "IEmployeeService.getEmployeeNamesByIds is called once per GET /leaves with the distinct employeeIds of the returned rows. Resolving each id through the existing findById is N+1 queries per list read (an ADMIN's list can span many employees); a batch read (findByIds(ids) -> WHERE id = ANY($1)) is one query but adds a member to IEmployeeRepository, which forces the fifth fake (FakeEmployeeRepository in tests/unit/modules/employee.service.test.ts) to change — the feature states the change set is exactly IEmployeeService + EmployeeService + the four IEmployeeService fakes. The choice also fixes the shape of every future consumer of names.",
+      "candidate_options": [
+        "Per-id findById loop inside EmployeeService.getEmployeeNamesByIds (chosen for this feature: no repository member, no fifth fake, matches the feature's stated change set)",
+        "Add IEmployeeRepository.findByIds(ids, client?) + PgEmployeeRepository implementation in a preceding phase, then implement getEmployeeNamesByIds over it (one query; costs one extra phase and one extra fake member)",
+        "Leave it as-is now and add the batch read as a follow-up optimisation once a second consumer of names exists"
+      ]
+    }
+  ],
+  "recommendedPhases": [
+    {
+      "title": "Phase 1 — Employee display-name lookup (IEmployeeService.getEmployeeNamesByIds)",
+      "rationale": "Adds getEmployeeNamesByIds(employeeIds) to IEmployeeService and implements it in EmployeeService (naming policy firstName + ' ' + lastName, resolved through the existing IEmployeeRepository.findById). The interface member, its implementation and the four fakes that implement IEmployeeService (tests/unit/modules/auth/auth.service.test.ts, tests/unit/modules/employee/employee.routes.test.ts, tests/unit/modules/balance/balance.service.test.ts, tests/unit/modules/leave/leave.service.test.ts) must land in ONE commit or `npm run build` fails; each fake gets only the minimal type-satisfying member and nothing else in those tests changes. This phase is 6 files, one over planner.maxFilesPerPhase (5) — it cannot be split without leaving the build broken between phases. No repository member is added, so no other fake changes.",
+      "estimated_files": 6
+    },
+    {
+      "title": "Phase 3 — Web list-row contract and transport",
+      "rationale": "web/src/shared/types/index.ts gains LeaveRequestListRow (LeaveRequestView + reversed + reversedAt + employeeName) — it is imported by web-leave, web-approvals and web-presentation-pages, so it belongs in the shared-types location; LeaveRequestView itself is unchanged because GET /leaves/:id and the write responses do not carry the new fields. IApiClient.getLeaves() and ILeaveService.list() return LeaveRequestListRow[]; web/src/modules/leave/leave.service.test.ts fixtures gain the three new fields. No new transport method.",
+      "estimated_files": 4
+    },
+    {
+      "title": "Phase 2 — Reversal-aware leave list read (backend)",
+      "rationale": "leave.model.ts gains LeaveRequestListRow (LeaveRequest + reversed + reversedAt) and LeaveRequestListItem (LeaveRequestListRow + employeeName); leave.repository.ts makes findByQuery the reversal-excluding row read (self LEFT JOIN on reverses_request_id, WHERE lr.reverses_request_id IS NULL, existing filters qualified with lr., ORDER BY lr.start_date DESC, LIMIT/OFFSET unchanged) returning LeaveRequestListRow[]; leave.service.ts makes ILeaveService.list return LeaveRequestListItem[] and call employeeService.getEmployeeNamesByIds once with the distinct employeeIds; leave/index.ts re-exports the new types; tests/unit/modules/leave/leave.service.test.ts updates FakeLeaveRepository.findByQuery and the list assertions. leave.routes.ts is untouched — GET /leaves already sends whatever the service returns. No SUM of leave days is added.",
+      "estimated_files": 5
+    },
+    {
+      "title": "Phase 4 — Approvals queue carries employee names",
+      "rationale": "web/src/modules/approvals/approvals.service.ts stops hardcoding employeeName: null and projects it from the list row, and ApprovalsQueueItem gains `reversed` (also projected from the row) so the queue row can go through the same display rule. Queue membership is unchanged: status === SUBMITTED and employeeId !== viewer.id. approvals.service.test.ts fixtures and expectations follow. Depends on Phase 3 (the row type).",
+      "estimated_files": 2
+    },
+    {
+      "title": "Phase 5 — One display rule, both pages",
+      "rationale": "New web/src/presentation/pages/leaveStatus.ts owns the single display rule displayLeaveStatus(row) -> LeaveStatus.CANCELLED when row.reversed === true, else row.status (the raw enum, exactly as every other status renders today; no relabelling, no human-readable labels). LeaveListPage applies it to every list row; ApprovalsPage applies it to every pending item and every decided view, and renders item.employeeName when non-null (falling back to the truncated employeeId only when the API returns null). Both pages live in web-presentation-pages, so the rule is module-local and adds no dependency edge. Page tests updated. Depends on Phases 3 and 4.",
+      "estimated_files": 5
+    }
+  ],
+  "services": [
+    {
+      "name": "ILeaveService",
+      "path": "src/modules/leave/leave.service.ts",
+      "methods": [
+        "create(actor, input)",
+        "submit(actor, requestId)",
+        "approve(actor, requestId)",
+        "reject(actor, requestId)",
+        "cancel(actor, requestId)",
+        "list(actor, params)",
+        "getById(actor, requestId)",
+        "getHistory(actor, requestId)"
+      ]
+    },
+    {
+      "name": "web-IApiClient",
+      "path": "web/src/infrastructure/api/api-client.ts",
+      "methods": [
+        "login(email, password)",
+        "getMe()",
+        "getLeaves()",
+        "getLeave(id)",
+        "getBalances()",
+        "createLeave(input)",
+        "submitLeave(id)",
+        "approveLeave(id)",
+        "rejectLeave(id)",
+        "cancelLeave(id)"
+      ]
+    },
+    {
+      "name": "IEmployeeService",
+      "path": "src/modules/employee/employee.service.interface.ts",
+      "methods": [
+        "createEmployee(input)",
+        "getEmployeeById(id)",
+        "getEmployeeByEmail(email)",
+        "getEmployeesByManagerId(managerId)",
+        "getEmployeeProfileById(id)",
+        "getEmployeeNamesByIds(employeeIds)"
+      ]
+    },
+    {
+      "name": "web-IApprovalsService",
+      "path": "web/src/modules/approvals/approvals.service.ts",
+      "methods": [
+        "getQueue()",
+        "decide(requestId, action)"
+      ]
+    },
+    {
+      "name": "web-ILeaveService",
+      "path": "web/src/modules/leave/leave.service.ts",
+      "methods": [
+        "list()",
+        "getById(id)",
+        "create(input)",
+        "submit(id)",
+        "approve(id)",
+        "reject(id)",
+        "cancel(id)"
+      ]
+    },
+    {
+      "name": "web-IEmployeeService",
+      "path": "web/src/modules/employee/employee.service.ts",
+      "methods": [
+        "getMe()"
+      ]
+    }
+  ],
+  "app_notes": "TR1 — reversal-aware leave list with employee names. Extends docs/ARCHITECTURE.md; no existing decision is contradicted, and no new endpoint, role, claim, table, column or migration is introduced.\n\nBACKEND (src/)\n- leave (src/modules/leave/): ILeaveRepository.findByQuery becomes the reversal-excluding row read. SQL: `FROM leave_requests lr LEFT JOIN leave_requests r ON r.reverses_request_id = lr.id WHERE lr.reverses_request_id IS NULL` plus the existing status / leaveTypeCode / date-range / employeeIds filters (now qualified `lr.`), `ORDER BY lr.start_date DESC`, LIMIT/OFFSET unchanged. The UNIQUE index on reverses_request_id guarantees at most one reversal per original, so the self-join cannot duplicate rows. Each row carries `reversed = (r.id IS NOT NULL)` and `reversedAt = r.cancelled_at` (Date | null — null even when reversed is true, per the feature). No SUM of leave days is added anywhere: the binding rule that every leave-day aggregate goes through ONE repository function that excludes reversal rows stands, and that function stays unnamed — the first feature needing an aggregate adds it to ILeaveRepository and records it in docs/ARCHITECTURE.md.\n- New leave-owned read models in leave.model.ts: LeaveRequestListRow (LeaveRequest + reversed + reversedAt), returned by findByQuery; LeaveRequestListItem (LeaveRequestListRow + employeeName), returned by ILeaveService.list. Each is used by exactly one module (leave), so per the placement rule they stay module-local and are NOT promoted to src/shared/types/.\n- LeaveRequest itself is unchanged: GET /leaves/:id is unchanged, so the entity must not gain reversed/reversedAt (findById cannot populate them, and the reversal row must stay retrievable by id).\n- employee (src/modules/employee/): IEmployeeService gains getEmployeeNamesByIds(employeeIds) returning a Map<string, string> (employee id -> `firstName + ' ' + lastName`). The naming policy lives here; the leave repository's SQL does not join employees. The return type is a built-in Map, so no new cross-module declared type is introduced and src/shared/types/ is unchanged by this feature.\n- LeaveService.list calls getEmployeeNamesByIds once with the distinct employeeIds of the returned rows and attaches employeeName (null when the id is absent from the map). Read path: no uow.withTransaction, no PoolClient forwarding.\n- leave.routes.ts is unchanged — GET /leaves already sends whatever the service returns.\n\nWEB (web/src/)\n- web-shared-types gains LeaveRequestListRow = LeaveRequestView + { reversed: boolean; reversedAt: string | null; employeeName: string | null }. It is imported by web-leave, web-approvals and web-presentation-pages, so it MUST live in the shared-types location. LeaveRequestView itself is unchanged (GET /leaves/:id and the write responses carry none of the new fields).\n- web-infrastructure-api: IApiClient.getLeaves() returns LeaveRequestListRow[]. No new transport method.\n- web-leave: ILeaveService.list() returns LeaveRequestListRow[]; still a verbatim delegation.\n- web-approvals: ApprovalsQueueItem.employeeName is populated from the row (no longer hardcoded null) and the item gains `reversed` (projected from the row) so the queue row goes through the same display rule. Membership is unchanged: SUBMITTED only, not-self.\n- web-employee is unchanged: the name travels with the row; the client never fetches a name per row.\n- web-presentation-pages owns the single display rule `displayLeaveStatus(row: { status: LeaveStatus; reversed?: boolean }): LeaveStatus` in web/src/presentation/pages/leaveStatus.ts — returns LeaveStatus.CANCELLED when row.reversed === true, else row.status, i.e. the raw enum, exactly as every other status renders today. Both pages call it for every leave-request row they render: LeaveListPage on each list row, ApprovalsPage on each pending item and each decided view. `reversed` is optional because the decided row is a LeaveRequestView (GET /leaves/:id is unchanged and carries no reversal flag); a row without the flag is not reversed. No status is relabelled and no human-readable label is introduced — that is a separate change.\n- ApprovalsPage renders item.employeeName when non-null, falling back to the truncated employeeId only when the API returns null.\n\nEXPLICIT CONCERNS / FLAGGED DIVERGENCES\n1. Phase budget: the feature requires the four IEmployeeService fakes (auth.service.test.ts, employee.routes.test.ts, balance.service.test.ts, leave.service.test.ts) to receive the new member in the SAME phase as the interface change, or `npm run build` fails. That phase is 6 files, one over HARNESS.json planner.maxFilesPerPhase (5); it cannot be split without leaving the build broken between phases.\n2. Name resolution is N+1: getEmployeeNamesByIds resolves each id through the existing IEmployeeRepository.findById, because the feature's stated change set is exactly IEmployeeService + EmployeeService + the four fakes and adds no repository member. A batch read would remove the N+1 but would force a fifth fake (FakeEmployeeRepository in tests/unit/modules/employee.service.test.ts) to change. Recorded as an open question rather than silently chosen.\n3. `reversedAt` crosses the wire as an ISO-8601 UTC string (the feature's wording), while the web's other date fields are declared as `Date`. The web type therefore declares `reversedAt: string | null`; the design agent must not coerce it to Date.\n4. The approvals surface has no endpoint of its own — it consumes GET /leaves — so \"the approvals API returns the employee's display name alongside employeeId\" is implemented by adding employeeName to every GET /leaves row. The leave list page ignores it.\n5. The dependency map is scoped to the modules this feature touches; every other edge in docs/ARCHITECTURE.md is unchanged. The only new edge is leave -> employee (LeaveService.list -> IEmployeeService.getEmployeeNamesByIds). Verified acyclic: leave -> employee -> shared-types; web-presentation-pages -> {web-approvals, web-leave, web-shared-types}; web-approvals -> {web-leave, web-employee, web-shared-types}; web-leave -> {web-infrastructure-api, web-shared-types}; web-employee -> {web-infrastructure-api, web-shared-types}; web-infrastructure-api -> web-shared-types.\n6. No SQL schema change: leave_requests.reverses_request_id and its UNIQUE index already exist. The dashboard (balances) is out of scope; the audit trail and GET /leaves/:id are unchanged.",
+  "auth_contract": "request.user: { id: string; role: EmployeeRole } (EmployeeRole = 'EMPLOYEE' | 'MANAGER' | 'ADMIN'), populated by the existing registerAuth preHandler in src/shared/auth/index.ts from the verified JWT bearer (payload.sub -> id, payload.role -> role); only /auth/login, /uptime, /health and /ready are in PUBLIC_PATHS. GET /leaves keeps its route-level resolveActor (UnauthorizedError on a missing/invalid actor) and its service-owned role-scoped visibility in LeaveService.list: EMPLOYEE -> own rows only (employeeIds = [actor.id]); MANAGER -> own plus direct reports via IEmployeeService.getEmployeesByManagerId (one level, not transitive); ADMIN -> all. This feature adds no endpoint, no role, no claim and no new guard: the reversal exclusion and the reversed/reversedAt/employeeName fields are applied inside the same role-scoped read, so a caller can only ever see a name for a row they were already allowed to see. The employee-name lookup is server-side only — the client never fetches another employee's name, and web-employee still exposes only getMe(). On the web root, identity/role come from GET /employees/me via IEmployeeService.getMe() (the JWT is never decoded in the browser); /approvals stays behind RequireAuth + RequireApprover (MANAGER|ADMIN).",
+  "error_response_contract": "Errors return { error: string; code: string } via the existing sendError helper (AppError -> its statusCode + code; any other throw -> 500 { error: 'Internal Server Error' }). GET /leaves: 400 ValidationError/VALIDATION for a malformed query param (status, leaveTypeCode, date or integer params); 401 UnauthorizedError/UNAUTHORIZED for a missing or invalid actor; 200 with an array — possibly empty — otherwise. This feature adds no status code: reversal rows are excluded from the array rather than 404'd, and a request with no reversal simply carries reversed: false, reversedAt: null. No 403, 404 or 409 is produced by this read path. GET /leaves/:id is unchanged: 404 NotFoundError/NOT_FOUND, byte-identical for an invisible and a nonexistent id. Web: ApiError { error, code } is mapped from non-2xx bodies; a 401 clears the stored token and returns to login; the pages surface the API's own message verbatim."
+}
