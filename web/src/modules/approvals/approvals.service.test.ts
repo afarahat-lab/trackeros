@@ -11,7 +11,7 @@ import {
   LeaveTypeCode,
 } from '../../shared/types/index';
 import type {
-  LeaveRequestView,
+  LeaveRequestListItem,
   EmployeeProfile,
 } from '../../shared/types/index';
 
@@ -29,11 +29,12 @@ const profile: EmployeeProfile = {
 };
 
 function makeLeave(
-  overrides: Partial<LeaveRequestView> = {},
-): LeaveRequestView {
+  overrides: Partial<LeaveRequestListItem> = {},
+): LeaveRequestListItem {
   return {
     id: 'leave-1',
     employeeId: 'emp-2',
+    employeeName: null,
     leaveTypeCode: LeaveTypeCode.ANNUAL,
     startDate: new Date('2024-07-01T00:00:00.000Z'),
     endDate: new Date('2024-07-05T00:00:00.000Z'),
@@ -47,6 +48,8 @@ function makeLeave(
     cancelledBy: null,
     cancelledAt: null,
     reversesRequestId: null,
+    reversed: false,
+    reversedAt: null,
     ...overrides,
   };
 }

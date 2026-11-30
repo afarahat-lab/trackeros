@@ -1,11 +1,12 @@
 import type { IApiClient } from '../../infrastructure/api/index';
 import type {
   CreateLeaveRequestInput,
+  LeaveRequestListItem,
   LeaveRequestView,
 } from '../../shared/types/index';
 
 export interface ILeaveService {
-  list(): Promise<LeaveRequestView[]>;
+  list(): Promise<LeaveRequestListItem[]>;
   getById(id: string): Promise<LeaveRequestView>;
   create(input: CreateLeaveRequestInput): Promise<LeaveRequestView>;
   submit(id: string): Promise<LeaveRequestView>;
@@ -27,7 +28,7 @@ export class LeaveService implements ILeaveService {
     this.apiClient = apiClient;
   }
 
-  list(): Promise<LeaveRequestView[]> {
+  list(): Promise<LeaveRequestListItem[]> {
     return this.apiClient.getLeaves();
   }
 

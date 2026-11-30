@@ -2,6 +2,7 @@ import type {
   CreateLeaveRequestInput,
   EmployeeProfile,
   LeaveBalanceView,
+  LeaveRequestListItem,
   LeaveRequestView,
   LoginResponse,
 } from '../../shared/types/index';
@@ -16,7 +17,7 @@ interface ApiErrorBody {
 export interface IApiClient {
   login(email: string, password: string): Promise<LoginResponse>;
   getMe(): Promise<EmployeeProfile>;
-  getLeaves(): Promise<LeaveRequestView[]>;
+  getLeaves(): Promise<LeaveRequestListItem[]>;
   getLeave(id: string): Promise<LeaveRequestView>;
   getBalances(): Promise<LeaveBalanceView[]>;
   createLeave(input: CreateLeaveRequestInput): Promise<LeaveRequestView>;
@@ -48,8 +49,8 @@ export class ApiClient implements IApiClient {
     });
   }
 
-  getLeaves(): Promise<LeaveRequestView[]> {
-    return this.request<LeaveRequestView[]>('/leaves', {
+  getLeaves(): Promise<LeaveRequestListItem[]> {
+    return this.request<LeaveRequestListItem[]>('/leaves', {
       authenticated: true,
     });
   }

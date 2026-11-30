@@ -8,9 +8,11 @@ import {
 } from '../../shared/types/index';
 import type {
   CreateLeaveRequestInput,
+  LeaveRequestListItem,
   LeaveRequestView,
 } from '../../shared/types/index';
 import { getAvailableLeaveActions } from './leave.actions';
+import { displayLeaveStatus } from './leave.display';
 import { LeaveService } from './leave.service';
 import { validateLeaveRequestInput } from './leave.validation';
 
@@ -30,6 +32,13 @@ const leave: LeaveRequestView = {
   cancelledBy: null,
   cancelledAt: null,
   reversesRequestId: null,
+};
+
+const listItem: LeaveRequestListItem = {
+  ...leave,
+  employeeName: 'Ada Lovelace',
+  reversed: false,
+  reversedAt: null,
 };
 
 const input: CreateLeaveRequestInput = {
@@ -68,7 +77,7 @@ function makeApiClient(overrides: ApiClientOverrides = {}): IApiClient {
 describe('LeaveService', () => {
   it('list delegates to apiClient.getLeaves and returns the value unchanged', async () => {
     const getLeaves = vi.fn<IApiClient['getLeaves']>(() =>
-      Promise.resolve([leave]),
+      Promise.resolve([listItem]),
     );
     const getLeave = vi.fn<IApiClient['getLeave']>();
     const service = new LeaveService(makeApiClient({ getLeaves, getLeave }));
@@ -77,7 +86,7 @@ describe('LeaveService', () => {
 
     expect(getLeaves).toHaveBeenCalledTimes(1);
     expect(getLeave).not.toHaveBeenCalled();
-    expect(result).toEqual([leave]);
+    expect(result).toEqual([listItem]);
   });
 
   it('getById delegates to apiClient.getLeave with the id and returns the value unchanged', async () => {
@@ -109,7 +118,7 @@ describe('LeaveService', () => {
   it('getById propagates the API client error unchanged (including 404)', async () => {
     const error = new ApiError('Not found', 404);
     const apiClient = makeApiClient({
-      getLeaves: () => Promise.resolve([leave]),
+      getLeaves: () => Promise.resolve([listItem]),
       getLeave: () => Promise.reject(error),
     });
     const service = new LeaveService(apiClient);
@@ -340,5 +349,36 @@ describe('validateLeaveRequestInput', () => {
         leaveTypeCode: undefined as unknown as LeaveTypeCode,
       }),
     ).toEqual(['A leave type must be selected.']);
+  });
+});
+
+describe('displayLeaveStatus', () => {
+  it('returns CANCELLED for a reversed request, whatever its stored status', () => {
+    expect(displayLeaveStatus(LeaveStatus.APPROVED, true)).toBe(
+      LeaveStatus.CANCELLED,
+    );
+    expect(displayLeaveStatus(LeaveStatus.REJECTED, true)).toBe(
+      LeaveStatus.CANCELLED,
+    );
+    expect(displayLeaveStatus(LeaveStatus.SUBMITTED, true)).toBe(
+      LeaveStatus.CANCELLED,
+    );
+  });
+
+  it('returns the stored status verbatim when the request is not reversed', () => {
+    expect(displayLeaveStatus(LeaveStatus.APPROVED, false)).toBe(
+      LeaveStatus.APPROVED,
+    );
+    expect(displayLeaveStatus(LeaveStatus.CANCELLED, false)).toBe(
+      LeaveStatus.CANCELLED,
+    );
+  });
+
+  it('is total over every LeaveStatus value for both boolean inputs', () => {
+    const statuses = Object.values(LeaveStatus);
+    for (const status of statuses) {
+      expect(displayLeaveStatus(status, true)).toBe(LeaveStatus.CANCELLED);
+      expect(displayLeaveStatus(status, false)).toBe(status);
+    }
   });
 });

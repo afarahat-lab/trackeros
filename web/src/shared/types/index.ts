@@ -76,6 +76,25 @@ export interface LeaveRequestView {
   reversesRequestId: string | null;
 }
 
+/**
+ * Read-only projection returned by the leave list read (GET /leaves): one row
+ * per leave request. It is the full `LeaveRequestView` shape plus the
+ * requester's display name (`employeeName`, null when the employee lookup
+ * cannot resolve the id) and the reversal pair (`reversed` / `reversedAt`,
+ * derived from the reversal row that references the request). It is never
+ * persisted, and it is never the shape of the single-read endpoint or of any
+ * mutation response.
+ *
+ * `status` here is the STORED status (GP-008): the reversed -> CANCELLED
+ * projection is applied by the client at render time (`displayLeaveStatus`) and
+ * is never written back into this value.
+ */
+export interface LeaveRequestListItem extends LeaveRequestView {
+  employeeName: string | null;
+  reversed: boolean;
+  reversedAt: string | null;
+}
+
 export interface LoginResponse {
   token: string;
   profile: EmployeeProfile;
