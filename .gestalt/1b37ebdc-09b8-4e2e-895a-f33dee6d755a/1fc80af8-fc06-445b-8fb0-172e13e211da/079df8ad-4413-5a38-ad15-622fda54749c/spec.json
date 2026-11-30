@@ -1,0 +1,257 @@
+{
+  "successCriteria": [
+    {
+      "description": "`LeaveRequestListItem` is declared in src/modules/leave/leave.model.ts as the full `LeaveRequest` shape plus exactly three additions — `employeeName: string | null`, `reversed: boolean`, `reversedAt: string | null` — and `LeaveRequest` itself is unchanged (no field added, renamed, split or dropped).",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "`ILeaveRepository.findByQuery` and `PgLeaveRequestRepository.findByQuery` are typed `Promise<LeaveRequestListItem[]>`, and the query excludes every row whose `reverses_request_id` is non-null, so a reversal row never appears in the list result.",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "A returned row whose original has a reversal row carries `reversed === true` and `reversedAt` equal to that reversal's `cancelled_at` rendered as an ISO-8601 UTC string; a row with no reversal carries `reversed === false` and `reversedAt === null`.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "`LeaveService.list` returns `LeaveRequestListItem[]` with `employeeName` populated from `IEmployeeService.getEmployeeNamesByIds` for the distinct employeeIds of the returned rows; a row whose employeeId the lookup omits keeps `employeeName === null`.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The list read opens no transaction: `uow.withTransaction` is never called and no `PoolClient` is forwarded to any collaborator on the list path.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "Role scoping on the list read is unchanged: EMPLOYEE receives only their own requests, MANAGER their own plus direct reports (one level), ADMIN all — and the caller is never rejected with a 403.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The list read keeps its existing filters (status, leaveTypeCode, inclusive date range, employeeIds), `ORDER BY start_date DESC`, and LIMIT/OFFSET that count requests — one row per request, never one row per joined row.",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "The status filter keeps STORED-status semantics: a request cancelled in place is returned by the CANCELLED filter, and a reversed request (stored APPROVED) is returned by the APPROVED filter and not by CANCELLED.",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "`LeaveRequestListItem` is exported from src/modules/leave/index.ts, and `getById` / `getHistory` keep returning `LeaveRequest` / `AuditLog[]` with unchanged behaviour.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "tests/unit/modules/leave/leave.service.test.ts's `FakeLeaveRepository.findByQuery` is typed `LeaveRequestListItem[]`, and the file contains list tests covering: a reversed original row (reversed true + reversedAt), a reversal row absent from the result, employeeName attached from the fake employee service, and employeeName null when the lookup omits the id.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "`npm run build` (tsc, strict) and the Jest suite pass with the new return types — no consumer of `findByQuery` or `list` is left on the old `LeaveRequest[]` type.",
+      "testable": true,
+      "layer": "unit"
+    }
+  ],
+  "constraints": [
+    "No aggregate of leave days is introduced anywhere: no SUM (or any other day-count aggregation) is added by this phase; the reversal exclusion lives in the row read itself.",
+    "The leave repository must never join the employees table; `employeeName` is null at the repository boundary and is attached only in the service through `IEmployeeService`.",
+    "The display-name policy (`firstName + ' ' + lastName`) stays owned by the employee module; the leave module must not compose, format or fall back to a name of its own.",
+    "No schema change: no migration, no new column, no new index, no DDL. The reversal exclusion and the self-join rely on the existing `reverses_request_id` UNIQUE index.",
+    "leave.routes.ts is unchanged: no new endpoint, no new query parameter, no new status code, and the list handler keeps sending the service result verbatim.",
+    "The list read is a read path: no `uow.withTransaction`, no `PoolClient` forwarding, no writes, no audit record, no notification.",
+    "The repository's optional trailing `client?` parameter stays on `findByQuery` and still falls back to the shared pool when omitted; the repository never opens BEGIN/COMMIT/ROLLBACK.",
+    "Every column in the rewritten list query must be qualified with the `lr` alias, because the self-join makes bare column names ambiguous.",
+    "`reversedAt` is an ISO-8601 UTC string or null — never a `Date` — because the list projection is a wire-shaped read model, unlike `LeaveRequest` whose date fields are `Date`.",
+    "`reversed` is derived from the reversal row's existence, not from `reversedAt`; `reversedAt` may be null even when `reversed` is true.",
+    "LIMIT/OFFSET count requests, not joined rows — the self-join must stay 1:1, which the `reverses_request_id` UNIQUE index guarantees.",
+    "Strict TypeScript: no `any` (HARNESS constraint `no-any`); the new projection is typed, not cast.",
+    "No new module dependency edge: the list path reaches employee only through `IEmployeeService` (the `leave -> employee` edge already exists in the dependency map).",
+    "This phase touches the backend root only (src/ and tests/); no file under web/ is modified.",
+    "`getById` and `getHistory` keep their current return types and behaviour; the single-read and history responses are unchanged."
+  ],
+  "outOfScope": [
+    "The web root: web/src/shared/types/index.ts, the api client, the web leave list type, `displayLeaveStatus`, LeaveListPage and ApprovalsPage (Phases 3-5).",
+    "Any change to the single-read or history responses, including adding `reversed` / `reversedAt` / `employeeName` to them or to any mutation response.",
+    "The single repository function that aggregates leave days while excluding reversal rows (a separate owner ruling, not this phase).",
+    "New endpoints, new query parameters, pagination metadata or a total count.",
+    "Database migrations, new columns, new indexes or DDL.",
+    "Changing the status filter to display semantics (returning a reversed request under the CANCELLED filter).",
+    "Caching or memoizing employee names, and any name resolution beyond the returned rows' distinct employeeIds.",
+    "Any change to the `LeaveRequest` entity, the `leave_requests` table, or the GP-008 reversal write path."
+  ],
+  "ambiguities": [
+    {
+      "description": "The phase's committed tests are unit-only against a fake repository, so the rewritten SQL (the reversal exclusion, the self-join, the `lr`-qualified columns, LIMIT/OFFSET counting requests) is exercised by no test in this phase.",
+      "options": [
+        "Accept unit-only coverage as the phase states; the SQL is verified by review and typecheck",
+        "Add an integration test against a real database for the list query"
+      ],
+      "impactIfWrong": "medium"
+    },
+    {
+      "description": "docs/ARCHITECTURE.md's GP-008 repository section still documents `findByQuery` as returning \"both the original APPROVED row and its CANCELLED reversal row\", which this phase reverses. The owner ruling (2026-11-25) and the reconciled architecture record the change, so that doc statement is stale — the maintained document is the source of truth for existing decisions, so the divergence must be resolved deliberately rather than silently.",
+      "options": [
+        "Treat the owner ruling as superseding and update that doc section as part of this phase",
+        "Leave the doc section as-is and rely on the reconciled architecture for the new behaviour"
+      ],
+      "impactIfWrong": "medium"
+    },
+    {
+      "description": "Whether the projection is declared as an interface extending `LeaveRequest` or as a standalone interface repeating every field. Both satisfy the phase, but the web mirror in Phase 3 is declared as an extension of the existing view type.",
+      "options": [
+        "Interface extending LeaveRequest",
+        "Standalone interface with all fields spelled out"
+      ],
+      "impactIfWrong": "low"
+    },
+    {
+      "description": "Whether the service skips the name lookup entirely when the result set is empty (the distinct id set is empty) or calls `getEmployeeNamesByIds` with an empty array.",
+      "options": [
+        "Skip the call when there are no rows",
+        "Always call it, including with an empty array"
+      ],
+      "impactIfWrong": "low"
+    }
+  ],
+  "entityInvariants": [
+    {
+      "entity": "LeaveRequestListItem",
+      "mustExistOrExtend": true,
+      "invariant": "Read-only projection with no lifecycle: exactly one row per leave request, never persisted, never returned by the single-read endpoint, and carrying no state transitions. It is the full `LeaveRequest` shape plus `employeeName` / `reversed` / `reversedAt` and nothing else — no field renamed, split, added or dropped relative to `LeaveRequest`. Its `status` is the STORED status; the reversed -> CANCELLED display projection is not applied on the backend."
+    },
+    {
+      "entity": "LeaveRequest",
+      "mustExistOrExtend": true,
+      "invariant": "UNCHANGED and still the canonical cross-module contract. APPROVED remains terminal and immutable (GP-008), so the list read must not mutate, update or re-derive any stored field of any row."
+    },
+    {
+      "entity": "LeaveRequestReversal",
+      "mustExistOrExtend": true,
+      "invariant": "The reversal ROLE of `LeaveRequest` (a `leave_requests` row with non-null `reversesRequestId`), not a separate table or entity. It is excluded from the list read; its existence plus its `cancelledAt` populate the original row's `reversed` / `reversedAt`; the row itself stays in the database and in the audit trail, and is never itself reversed."
+    },
+    {
+      "entity": "Employee",
+      "mustExistOrExtend": true,
+      "invariant": "Owns the display-name policy. `getEmployeeNamesByIds` omits ids it cannot resolve (never throws, never an empty-string name) and resolves an empty input to an empty Map; the leave module consumes it and never composes a name itself."
+    }
+  ],
+  "interfaceConstraints": [
+    {
+      "operation": "ILeaveRepository.findByQuery(params, client?)",
+      "authRule": "None — the repository performs no authorization and no role branch; visibility is the service's job.",
+      "idempotent": true,
+      "errorSemantics": "Read-only: returns an array (possibly empty) and never null; opens no transaction; the optional trailing client falls back to the shared pool when omitted."
+    },
+    {
+      "operation": "ILeaveService.list(actor, params)",
+      "authRule": "Actor comes from the verified token (route-level actor resolution); role scoping narrows the result set — EMPLOYEE self, MANAGER self + direct reports, ADMIN all — and never rejects the caller with 403.",
+      "idempotent": true,
+      "errorSemantics": "Read-only and non-transactional: no `uow.withTransaction`, no client forwarding, no writes. An empty result is a 200 with `[]`, never a 404; malformed query params are rejected at the route boundary with 400 before the service is called."
+    },
+    {
+      "operation": "IEmployeeService.getEmployeeNamesByIds(ids)",
+      "authRule": "None; consumed as-is from the employee module (Phase 1) and not modified by this phase.",
+      "idempotent": true,
+      "errorSemantics": "Resolves to a Map; unresolvable ids are omitted (no throw, no empty-string name); an empty input resolves to an empty Map."
+    },
+    {
+      "operation": "The leave list read endpoint (the list handler in leave.routes.ts)",
+      "authRule": "Unchanged: requires a valid bearer token; the handler resolves the actor and passes it to the service.",
+      "idempotent": true,
+      "errorSemantics": "Unchanged: 200 with the service result verbatim; 400 for malformed query params; 401 for a missing/invalid actor; this endpoint produces no 403, 404 or 409."
+    }
+  ],
+  "consistencyRequirements": [
+    {
+      "requirement": "`LeaveRequestListItem` must be declared in the leave model and re-exported from the leave barrel, following the existing export style of that barrel (no deep import by consumers).",
+      "referencePath": "src/modules/leave/index.ts"
+    },
+    {
+      "requirement": "The projection's canonical name and field set must match the reconciled `LeaveRequestListItem` entity exactly (same identifier, same three additions) — do not invent a second name or a second list shape.",
+      "referencePath": ".gestalt/1b37ebdc-09b8-4e2e-895a-f33dee6d755a/architecture/reconciled.json"
+    },
+    {
+      "requirement": "`employeeName` must be produced by `IEmployeeService.getEmployeeNamesByIds`; do not compose `firstName + ' ' + lastName` in the leave module and do not add a repository method or SQL join for it.",
+      "referencePath": "src/modules/employee/employee.service.interface.ts"
+    },
+    {
+      "requirement": "The rewritten `findByQuery` must keep the existing query-construction pattern (condition/value arrays, the private `db(client?)` accessor, the row-mapping helper) and the existing optional trailing `client?` parameter.",
+      "referencePath": "src/modules/leave/leave.repository.ts"
+    },
+    {
+      "requirement": "`LeaveService.list` must keep the existing role-scoping block (EMPLOYEE self, MANAGER self + `getEmployeesByManagerId`, ADMIN all) and the existing authentication guard; only the return type and the name attachment change.",
+      "referencePath": "src/modules/leave/leave.service.ts"
+    },
+    {
+      "requirement": "The list route handler must remain byte-identical — it already sends the service result verbatim, so no route change is needed or permitted.",
+      "referencePath": "src/modules/leave/leave.routes.ts"
+    },
+    {
+      "requirement": "The status filter's STORED-status semantics are the owner's binding ruling; the implementation must match that ruling rather than the displayed status.",
+      "referencePath": "docs/ARCHITECTURE.md (section \"Owner rulings — 2026-11-25\")"
+    },
+    {
+      "requirement": "The reversal exclusion must stay consistent with GP-008 lifecycle immutability: the original APPROVED row is never mutated, and the reversal row stays in the database and in the audit trail.",
+      "referencePath": "docs/ARCHITECTURE.md (section \"GP-008 reversal — lifecycle immutability\")"
+    },
+    {
+      "requirement": "`LeaveRequestQueryParams` and the `LeaveStatus` / `LeaveTypeCode` enums must be reused unchanged from shared types — no new query DTO, no new enum, no re-declared status values.",
+      "referencePath": "src/shared/types/index.ts"
+    },
+    {
+      "requirement": "The unit-test fake must implement the updated `ILeaveRepository` (findByQuery returning `LeaveRequestListItem[]`), and the existing `FakeEmployeeService.getEmployeeNamesByIds` must be the name source in the new list tests.",
+      "referencePath": "tests/unit/modules/leave/leave.service.test.ts"
+    },
+    {
+      "requirement": "The canonical identifier `LeaveRequestListItem` must be the same name the web root mirrors in Phase 3 — do not introduce a backend-only alias or a differently named list shape.",
+      "referencePath": ".gestalt/1b37ebdc-09b8-4e2e-895a-f33dee6d755a/PLAN.md"
+    },
+    {
+      "requirement": "The repository must not join `employees` — the leave/employee module boundary keeps name resolution inside the employee module, and the leave module's declared dependencies are unchanged.",
+      "referencePath": ".gestalt/1b37ebdc-09b8-4e2e-895a-f33dee6d755a/architecture/reconciled.json"
+    }
+  ],
+  "integrationPoints": [
+    {
+      "target": "src/modules/leave/leave.routes.ts — the list handler",
+      "why": "It consumes the service result verbatim and must stay unchanged; the new projection reaches the wire through it with no route edit."
+    },
+    {
+      "target": "src/modules/employee/employee.service.interface.ts — getEmployeeNamesByIds",
+      "why": "Phase 1's display-name capability is the only permitted source of employeeName; the leave service calls it over the distinct employeeIds of the returned rows."
+    },
+    {
+      "target": "src/modules/leave/index.ts — the leave barrel",
+      "why": "The new projection must be reachable through the module's public entry point rather than by deep import."
+    },
+    {
+      "target": "tests/unit/modules/leave/leave.service.test.ts — FakeLeaveRepository and FakeEmployeeService",
+      "why": "The fakes must satisfy the changed interface return type and are the seam the new list tests assert through."
+    },
+    {
+      "target": "src/shared/db — the shared pool and IUnitOfWork",
+      "why": "The list path must not engage the unit of work; the repository keeps falling back to the shared pool when no client is passed."
+    },
+    {
+      "target": "web/src/shared/types/index.ts — the mirrored list projection (Phase 3)",
+      "why": "The web root mirrors the same canonical name and field set, so the backend declaration is the contract Phase 3 reads."
+    }
+  ],
+  "scope": {
+    "affectedDomains": [
+      "leave",
+      "employee"
+    ],
+    "affectedLayers": [
+      "domain",
+      "application",
+      "infrastructure"
+    ],
+    "isBreakingChange": true,
+    "estimatedComplexity": "small"
+  }
+}
