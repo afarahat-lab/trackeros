@@ -1,0 +1,16 @@
+[
+  {
+    "path": "(end-of-run validation)",
+    "reason": "`.gestalt/1b37ebdc-09b8-4e2e-895a-f33dee6d755a/context_files.json` changed and is not in this node's `produces`",
+    "agent": "context-agent",
+    "governance": false,
+    "proposed": "(nothing was applied: a failed run applies nothing)"
+  },
+  {
+    "path": "(end-of-run validation)",
+    "reason": "`docs/DOMAIN.md`: section `base > leave > LeaveRequest` changed and this run did not claim it \u2014 a section-addressed edit cannot have touched it, so the proposed document did not come from the recorded edits.",
+    "agent": "context-agent",
+    "governance": false,
+    "proposed": "(nothing was applied: a failed run applies nothing)"
+  }
+]
