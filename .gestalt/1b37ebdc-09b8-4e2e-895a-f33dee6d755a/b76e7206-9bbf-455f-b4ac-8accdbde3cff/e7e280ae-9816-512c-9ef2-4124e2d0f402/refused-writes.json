@@ -1,0 +1,9 @@
+[
+  {
+    "path": "(end-of-run validation)",
+    "reason": "`docs/DOMAIN.md`: section `base > employee > Employee` changed and this run did not claim it \u2014 a section-addressed edit cannot have touched it, so the proposed document did not come from the recorded edits.",
+    "agent": "context-agent",
+    "governance": false,
+    "proposed": "(nothing was applied: a failed run applies nothing)"
+  }
+]
