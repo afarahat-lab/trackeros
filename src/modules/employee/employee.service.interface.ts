@@ -7,4 +7,5 @@ export interface IEmployeeService {
   getEmployeeByEmail(email: string): Promise<Employee>;
   getEmployeesByManagerId(managerId: string): Promise<Employee[]>;
   getEmployeeProfileById(id: string): Promise<EmployeeProfile>;
+  getEmployeeNamesByIds(ids: string[]): Promise<Map<string, string>>;
 }

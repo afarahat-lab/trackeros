@@ -50,6 +50,9 @@ describe('employee routes — GET /employees/me', () => {
         throw new Error('getEmployeesByManagerId is not exercised by GET /employees/me');
       },
       getEmployeeProfileById,
+      getEmployeeNamesByIds: async (): Promise<Map<string, string>> => {
+        throw new Error('getEmployeeNamesByIds is not exercised by GET /employees/me');
+      },
     };
 
     const instance = Fastify();

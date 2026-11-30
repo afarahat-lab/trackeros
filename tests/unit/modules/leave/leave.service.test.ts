@@ -246,6 +246,17 @@ class FakeEmployeeService implements IEmployeeService {
   async getEmployeeProfileById(id: string): Promise<EmployeeProfile> {
     throw new Error('Not implemented');
   }
+
+  async getEmployeeNamesByIds(ids: string[]): Promise<Map<string, string>> {
+    const names = new Map<string, string>();
+    for (const id of ids) {
+      const employee = this.rows.find((e) => e.id === id);
+      if (employee) {
+        names.set(id, `${employee.firstName} ${employee.lastName}`);
+      }
+    }
+    return names;
+  }
 }
 
 class FakePolicyService implements IPolicyService {
