@@ -1,0 +1,221 @@
+{
+  "successCriteria": [
+    {
+      "description": "`ApprovalsQueueItem` exposes `reversed: boolean` and `employeeName: string | null`, and `getQueue()` populates `employeeName` from the `employeeName` of the `LeaveRequestListItem` row returned by `leaveService.list()` (a row with a name yields that name; a row with `employeeName: null` yields `null`).",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "Queue membership is unchanged: `getQueue()` returns exactly the rows whose `status === LeaveStatus.SUBMITTED` and whose `employeeId !== viewer.id` (viewer from `employeeService.getMe()`), and excludes DRAFT/APPROVED/REJECTED/CANCELLED rows and the viewer's own rows — the existing membership tests still pass unmodified in intent.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The stale doc comment in `web/src/modules/approvals/approvals.service.ts` claiming the API exposes no endpoint returning another employee's name (and that `employeeName` is always `null`) is corrected; no remaining comment or code path asserts `employeeName` is always null.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "Pending rows render `displayLeaveStatus(item.status, item.reversed)`: a pending row with `reversed: true` renders `CANCELLED`, and a pending row with `reversed: false` renders the item's own status unchanged.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "ApprovalsPage renders the employee display name for a pending row whose `employeeName` is non-null (the name text is present and the truncated id is not rendered for that row).",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "ApprovalsPage renders the truncated `employeeId` (first 8 characters, monospace) for a pending row whose `employeeName` is null, so the employee cell is never blank.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The 'employee names require an API change' note is no longer rendered by ApprovalsPage, and the test asserting its presence is removed or replaced.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "After `decide` resolves, the replaced (decided) row keeps the pending item's `employeeName` — the employee cell shows the same value it showed while pending (the name when present, otherwise the truncated id) — and no re-fetch of the queue occurs.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "Decided rows render `displayLeaveStatus(view.status, false)`: an APPROVED view renders `APPROVED` and a CANCELLED view renders `CANCELLED`, with no reversal projection applied to the decided row.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "`web/src/modules/approvals/approvals.service.test.ts` and `web/src/presentation/pages/ApprovalsPage.test.tsx` are updated for the new `ApprovalsQueueItem` shape and the new rendering, and the web test suite (vitest) plus the web typecheck pass with no `any` and no unused imports.",
+      "testable": true,
+      "layer": "integration"
+    }
+  ],
+  "constraints": [
+    "The reversal display rule is never re-expressed: ApprovalsPage must call `displayLeaveStatus` from web-leave rather than inlining `reversed ? CANCELLED : status` or any equivalent branch.",
+    "No API change of any kind: the approve/reject responses are NOT extended, no endpoint is added or altered, no new api-client method is added, and no backend file under src/ is touched. The employee name on a decided row is presentation-only state.",
+    "`ApprovalsQueueItem.status` keeps the STORED status (SUBMITTED for queue rows); the display projection is applied only at render time and is never written back into the item or into any view.",
+    "`employeeName` stays `string | null` and is never coerced to an empty string, a placeholder such as 'Unknown', or a non-null default; a null name is a legitimate value that the renderer degrades from.",
+    "Queue membership stays exactly `status === LeaveStatus.SUBMITTED && employeeId !== viewer.id`; no additional filter (e.g. excluding reversed rows) and no relaxation (e.g. including decided rows) is introduced.",
+    "Strict TypeScript holds: no `any` (use `unknown` with type guards), no non-null assertions used to paper over the nullable name, and the web root's test runner (vitest) is used for the two test files.",
+    "Field names are canonical and must not be renamed or reordered in meaning: `requestId`, `employeeId`, `employeeName`, `reversed`, `leaveTypeCode`, `startDate`, `endDate`, `status` on `ApprovalsQueueItem`; `reversed` is the exact name (not `isReversed`, `hasReversal`, `reversal`).",
+    "Scope is limited to the four named files (approvals.service.ts, ApprovalsPage.tsx, approvals.service.test.ts, ApprovalsPage.test.tsx); no other page, module, or shared type is modified, and no new dependency edge is introduced (web-approvals already depends on web-leave and web-shared-types; web-presentation-pages already depends on web-leave)."
+  ],
+  "outOfScope": [
+    "LeaveListPage and LeaveDetailPage (Phase 5 and the deliberately untouched detail page).",
+    "Any backend change (src/**): extending the approve/reject responses with `employeeName`, adding an endpoint, or altering `GET /leaves`.",
+    "Changing queue membership — including reversed, decided, or own rows in the queue, or filtering reversed rows out of it.",
+    "Replacing the deleted 'employee names require an API change' note with a new explanatory note about the null-name fallback.",
+    "Persisting `employeeName` or `reversed` anywhere, or adding them to any type other than `ApprovalsQueueItem`.",
+    "Human-readable status labels, badges, or any new status formatting — the display status renders as the raw LeaveStatus enum exactly as every other status does today."
+  ],
+  "ambiguities": [
+    {
+      "description": "Whether the employee display name in the queue cell is rendered in the monospace style currently applied to the truncated-id cell, or in the page's default (non-monospace) style.",
+      "options": [
+        "Name rendered in default non-monospace style; monospace retained only for the truncated-id fallback",
+        "Name rendered monospace, keeping the cell's existing style constant for both cases"
+      ],
+      "impactIfWrong": "low"
+    },
+    {
+      "description": "Whether the 'employee names require an API change' note is deleted outright or replaced by a note describing the null-name fallback.",
+      "options": [
+        "Delete the note outright (no replacement text)",
+        "Replace it with a note explaining the truncated-id fallback"
+      ],
+      "impactIfWrong": "low"
+    }
+  ],
+  "entityInvariants": [
+    {
+      "entity": "ApprovalsQueueItem",
+      "mustExistOrExtend": true,
+      "invariant": "Derived, never-persisted read-model projection of a leave request awaiting the signed-in approver's decision. Membership is computed, not stored: a row is in the queue iff its stored status is SUBMITTED and its employeeId differs from the viewer's id. `employeeName` is copied from the source list row and is nullable; `reversed` is copied from the source list row and is a read-only projection input, never written back. The item's `status` remains the stored status."
+    },
+    {
+      "entity": "LeaveRequestListItem",
+      "mustExistOrExtend": true,
+      "invariant": "Read-only list projection consumed (not modified) by this phase: it is the sole source of `employeeName` and `reversed` for a queue item. Its `status` is the STORED status and its `employeeName` may be null; this phase must not mutate, re-derive, or re-shape it."
+    },
+    {
+      "entity": "LeaveRequestView",
+      "mustExistOrExtend": true,
+      "invariant": "Unchanged shape and unchanged semantics: it is the authoritative post-decision row returned by `decide` and carries no `employeeName` and no `reversed`. The name shown on a decided row is presentation state held alongside the view, never a field added to the view or to the API response."
+    },
+    {
+      "entity": "LeaveStatusDisplay (displayLeaveStatus)",
+      "mustExistOrExtend": true,
+      "invariant": "The ONE home of the reversal display rule: a pure, total projection of (status, reversed) onto the raw LeaveStatus enum that returns CANCELLED iff reversed is true and otherwise the row's own status. It relabels nothing, mutates nothing, and is never duplicated or re-implemented in a page or service."
+    },
+    {
+      "entity": "ApprovalsPage queue row (pending | decided)",
+      "mustExistOrExtend": true,
+      "invariant": "A row is either pending (an ApprovalsQueueItem awaiting a decision) or decided (the LeaveRequestView returned by `decide`). A pending row becomes decided in place when its decision resolves, and the decided row retains the employee identity value the pending row displayed. The employee cell is never blank in either state, and the status cell always shows the display status for that state."
+    }
+  ],
+  "interfaceConstraints": [
+    {
+      "operation": "IApprovalsService.getQueue()",
+      "authRule": "No new authorization: the viewer's identity comes exclusively from employeeService.getMe() (never decoded from the JWT), and the queue is narrowed client-side by the existing SUBMITTED + not-self rule. Route-level access stays with the existing RequireAuth + RequireApprover wrapping.",
+      "idempotent": true,
+      "errorSemantics": "Read-only; a rejection from getMe() or from leaveService.list() propagates unchanged (the same ApiError instance), never wrapped or replaced by a generic message."
+    },
+    {
+      "operation": "ApprovalsPage rendering contract (employee cell + status cell)",
+      "authRule": "Unchanged — the page receives an injected IApprovalsService and performs no identity resolution of its own.",
+      "idempotent": true,
+      "errorSemantics": "Loading, error, and empty states keep their existing distinct rendering; a failed decision renders the error inline without discarding the queue."
+    },
+    {
+      "operation": "IApprovalsService.decide(requestId, action)",
+      "authRule": "Unchanged: delegates verbatim to leaveService.approve/reject; decision authority is not re-decided in the approvals module or the page.",
+      "idempotent": false,
+      "errorSemantics": "A rejection from leaveService.approve/reject propagates unchanged (same ApiError instance) and the page surfaces it inline; the pending row is left in place on failure."
+    },
+    {
+      "operation": "displayLeaveStatus(status, reversed)",
+      "authRule": "None — pure client-side projection with no identity or role input.",
+      "idempotent": true,
+      "errorSemantics": "Total over every LeaveStatus value and either boolean; never throws, never returns null/undefined."
+    }
+  ],
+  "consistencyRequirements": [
+    {
+      "requirement": "Keep the decided row typed as the existing single-read/mutation projection; do not add `employeeName` or `reversed` to it.",
+      "referencePath": "web/src/shared/types/index.ts"
+    },
+    {
+      "requirement": "Reuse the existing single display rule — import `displayLeaveStatus` from the web-leave barrel rather than re-implementing the reversed -> CANCELLED projection.",
+      "referencePath": "web/src/modules/leave/leave.display.ts"
+    },
+    {
+      "requirement": "Source `employeeName` and `reversed` from the existing list projection type; do not invent a parallel shape or re-derive the name.",
+      "referencePath": "web/src/shared/types/index.ts"
+    },
+    {
+      "requirement": "Keep the approvals barrel's existing export surface (type-only export of `ApprovalsQueueItem` plus the service) — no new export is required for this phase.",
+      "referencePath": "web/src/modules/approvals/index.ts"
+    },
+    {
+      "requirement": "Reuse the existing discriminated-union row model, the existing monospace employee-cell style constant, the existing `formatUtcDate` usage, and the existing loading/error/empty-state rendering; change only what the new name and display status require.",
+      "referencePath": "web/src/presentation/pages/ApprovalsPage.tsx"
+    },
+    {
+      "requirement": "Extend the existing `ApprovalsQueueItem` interface in place, keeping its existing field names and its existing doc-comment style; correct the stale claim rather than rewriting the interface.",
+      "referencePath": "web/src/modules/approvals/approvals.service.ts"
+    },
+    {
+      "requirement": "The 'Manager approvals queue (web)' module-boundaries section still names stale methods (`listPending`/`approve`/`reject`) while the code exposes `getQueue`/`decide`. The code is authoritative: do NOT rename the service methods to match the stale doc, and do not treat that drift as a reason to change the interface.",
+      "referencePath": "docs/ARCHITECTURE.md"
+    },
+    {
+      "requirement": "Extend the existing `buildQueueItem` / `buildView` / `buildApprovalsService` / `renderPage` helpers and the existing MemoryRouter render pattern; update the assertions that encode the old truncated-id-only rendering and the removed note.",
+      "referencePath": "web/src/presentation/pages/ApprovalsPage.test.tsx"
+    },
+    {
+      "requirement": "Extend the existing fixture builders (`makeLeave`, `makeLeaveService`, `makeEmployeeService`) and the existing test style (vitest, `vi.fn<ILeaveService['list']>`) rather than rewriting the file; the list fixtures already build `LeaveRequestListItem`.",
+      "referencePath": "web/src/modules/approvals/approvals.service.test.ts"
+    }
+  ],
+  "integrationPoints": [
+    {
+      "target": "web/src/modules/leave/index.ts (displayLeaveStatus export)",
+      "why": "The page must call the rule through the web-leave barrel; this is the only sanctioned import path for the display projection."
+    },
+    {
+      "target": "web/src/modules/leave/leave.service.ts (ILeaveService.list)",
+      "why": "The queue's `employeeName` and `reversed` values originate from the list rows this method returns; the approvals service must read them from there and not from any other source."
+    },
+    {
+      "target": "web/src/modules/employee (IEmployeeService.getMe)",
+      "why": "Supplies the viewer identity that the unchanged queue membership rule compares against; the JWT is never decoded."
+    },
+    {
+      "target": "web/src/shared/date/index.ts (formatUtcDate)",
+      "why": "Existing date rendering used by the queue rows; the new employee cell must not disturb it."
+    },
+    {
+      "target": "web/src/modules/approvals/index.ts (ApprovalsQueueItem type export)",
+      "why": "The page consumes the queue item type through this barrel; the widened shape must be visible there for the page and its test to typecheck."
+    },
+    {
+      "target": "web/src/presentation/App.tsx (/approvals route)",
+      "why": "The page is mounted here behind RequireAuth + RequireApprover; this phase changes no route, guard, or wiring."
+    }
+  ],
+  "scope": {
+    "affectedDomains": [
+      "web-approvals",
+      "web-presentation-pages",
+      "web-leave (consumed, unmodified)"
+    ],
+    "affectedLayers": [
+      "modules",
+      "presentation",
+      "tests"
+    ],
+    "isBreakingChange": false,
+    "estimatedComplexity": "small"
+  }
+}
