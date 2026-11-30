@@ -19,6 +19,8 @@ function toEmployeeProfile(employee: Employee): EmployeeProfile {
   };
 }
 
+// The single source of the employee display-name policy (owner ruling
+// 2026-11-29 #4): the name is derived here at read time and never persisted.
 function toDisplayName(employee: Employee): string {
   return `${employee.firstName} ${employee.lastName}`;
 }
