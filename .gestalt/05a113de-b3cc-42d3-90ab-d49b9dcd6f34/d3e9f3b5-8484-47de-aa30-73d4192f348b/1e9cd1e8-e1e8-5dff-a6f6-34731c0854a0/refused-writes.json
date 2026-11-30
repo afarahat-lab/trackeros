@@ -1,0 +1,16 @@
+[
+  {
+    "path": "(end-of-run validation)",
+    "reason": "`.gestalt/05a113de-b3cc-42d3-90ab-d49b9dcd6f34/context_files.json` changed and is not in this node's `produces`",
+    "agent": "context-agent",
+    "governance": false,
+    "proposed": "(nothing was applied: a failed run applies nothing)"
+  },
+  {
+    "path": "(end-of-run validation)",
+    "reason": "`docs/DECISIONS.md`: this edit adds 1 more prose paragraphs formatted as headings (1 \u2192 2). The check is NON-REGRESSION: a document may keep what it had and may not gain more, so an existing problem does not block an unrelated improvement.",
+    "agent": "context-agent",
+    "governance": false,
+    "proposed": "(nothing was applied: a failed run applies nothing)"
+  }
+]

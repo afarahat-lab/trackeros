@@ -19,6 +19,12 @@ function toEmployeeProfile(employee: Employee): EmployeeProfile {
   };
 }
 
+// The single source of the employee display-name policy (owner ruling
+// 2026-11-29 #4): the name is derived here at read time and never persisted.
+function toDisplayName(employee: Employee): string {
+  return `${employee.firstName} ${employee.lastName}`;
+}
+
 export class EmployeeService implements IEmployeeService {
   constructor(private readonly repository: IEmployeeRepository) {}
 
@@ -64,6 +70,18 @@ export class EmployeeService implements IEmployeeService {
       throw new NotFoundError('Employee not found');
     }
     return toEmployeeProfile(employee);
+  }
+
+  async getEmployeeNamesByIds(ids: string[]): Promise<Map<string, string>> {
+    const names = new Map<string, string>();
+    // Dedupe so a repeated id costs one lookup, not one per occurrence.
+    for (const id of new Set(ids)) {
+      const employee = await this.repository.findById(id);
+      if (employee) {
+        names.set(id, toDisplayName(employee));
+      }
+    }
+    return names;
   }
 
   private validate(input: CreateEmployeeInput): void {

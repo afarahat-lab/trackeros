@@ -4,6 +4,7 @@ import {
   LeaveActor,
   ILeaveRepository,
   LeaveRequest,
+  LeaveRequestListItem,
   CreateLeaveRequestInput,
 } from '../../../../src/modules/leave';
 import {
@@ -44,6 +45,7 @@ import {
   EmploymentStatus,
   CreateLeaveRequestDto,
   UpdateLeaveRequestDto,
+  LeaveRequestQueryParams,
   EmployeeProfile,
 } from '../../../../src/shared/types';
 
@@ -57,6 +59,7 @@ class FakeLeaveRepository implements ILeaveRepository {
   updateCalls: { id: string; changes: UpdateLeaveRequestDto; client?: PoolClient }[] = [];
   findByIdCalls: { id: string; client?: PoolClient }[] = [];
   findReversesCalls: { reversesRequestId: string; client?: PoolClient }[] = [];
+  findByQueryCalls: { params: LeaveRequestQueryParams; client?: PoolClient }[] = [];
   private idCounter = 0;
 
   async create(input: CreateLeaveRequestInput, client?: PoolClient): Promise<LeaveRequest> {
@@ -94,8 +97,26 @@ class FakeLeaveRepository implements ILeaveRepository {
     return { ...this.rows[index] };
   }
 
-  async findByQuery(): Promise<LeaveRequest[]> {
-    return [...this.rows];
+  async findByQuery(
+    params: LeaveRequestQueryParams,
+    client?: PoolClient
+  ): Promise<Omit<LeaveRequestListItem, 'employeeName'>[]> {
+    this.findByQueryCalls.push({ params, client });
+    // Mirrors the repository's list read: one row per original request, with the
+    // reversal pair derived from any reversal row that references it.
+    return this.rows
+      .filter((r) => r.reversesRequestId === null)
+      .filter(
+        (r) => params.employeeIds === undefined || params.employeeIds.includes(r.employeeId)
+      )
+      .map((r) => {
+        const reversal = this.rows.find((x) => x.reversesRequestId === r.id);
+        return {
+          ...r,
+          reversed: reversal !== undefined,
+          reversedAt: reversal?.cancelledAt ? reversal.cancelledAt.toISOString() : null,
+        };
+      });
   }
 }
 
@@ -217,6 +238,8 @@ class FakeValidationService implements IValidationService {
 }
 
 class FakeEmployeeService implements IEmployeeService {
+  readonly nameLookupCalls: string[][] = [];
+
   constructor(private rows: Employee[] = []) {}
 
   async createEmployee(): Promise<Employee> {
@@ -245,6 +268,18 @@ class FakeEmployeeService implements IEmployeeService {
 
   async getEmployeeProfileById(id: string): Promise<EmployeeProfile> {
     throw new Error('Not implemented');
+  }
+
+  async getEmployeeNamesByIds(ids: string[]): Promise<Map<string, string>> {
+    this.nameLookupCalls.push(ids);
+    const names = new Map<string, string>();
+    for (const id of ids) {
+      const employee = this.rows.find((e) => e.id === id);
+      if (employee) {
+        names.set(id, `${employee.firstName} ${employee.lastName}`);
+      }
+    }
+    return names;
   }
 }
 
@@ -1082,6 +1117,110 @@ describe('LeaveService', () => {
       expect(repository.rows.filter((r) => r.reversesRequestId !== null)).toHaveLength(0);
       expect(repository.updateCalls).toHaveLength(1);
       expect(repository.updateCalls[0].id).toBe('lr-submitted');
+    });
+  });
+
+  describe('list', () => {
+    const REVERSED_AT = new Date('2024-05-21T08:30:00Z');
+
+    async function seedApprovedAndReversal(cancelledAt: Date | null = REVERSED_AT): Promise<void> {
+      await repository.create(
+        makeRequest({ id: 'lr-approved', status: LeaveStatus.APPROVED })
+      );
+      await repository.create(
+        makeRequest({
+          id: 'lr-reversal',
+          status: LeaveStatus.CANCELLED,
+          cancelledBy: MANAGER_ID,
+          cancelledAt,
+          reversesRequestId: 'lr-approved',
+        })
+      );
+    }
+
+    it('returns ONE row per request, carrying the derived pair and the display name', async () => {
+      await seedApprovedAndReversal();
+
+      const rows = await service.list(makeActor(), {});
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0].id).toBe('lr-approved');
+      expect(rows[0].reversed).toBe(true);
+      expect(rows[0].reversedAt).toBe(REVERSED_AT.toISOString());
+      expect(rows[0].employeeName).toBe('Ada Lovelace');
+      // The projection carries the reversal-linkage field, always null in the list.
+      expect(rows[0].reversesRequestId).toBeNull();
+    });
+
+    it('sets reversed from the existence of a reversal row and reversedAt from its cancelled_at', async () => {
+      await repository.create(makeRequest({ id: 'lr-plain' }));
+
+      const rows = await service.list(makeActor(), {});
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0].reversed).toBe(false);
+      expect(rows[0].reversedAt).toBeNull();
+    });
+
+    it('is reversed with a null reversedAt when the reversal row has no cancelled_at', async () => {
+      await seedApprovedAndReversal(null);
+
+      const rows = await service.list(makeActor(), {});
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0].reversed).toBe(true);
+      expect(rows[0].reversedAt).toBeNull();
+    });
+
+    it('looks up the display names ONCE for the distinct employee ids', async () => {
+      await repository.create(makeRequest({ id: 'lr-1', employeeId: REQUESTER_ID }));
+      await repository.create(makeRequest({ id: 'lr-2', employeeId: REQUESTER_ID }));
+      await repository.create(makeRequest({ id: 'lr-3', employeeId: MANAGER_ID }));
+      employeeService.nameLookupCalls.length = 0;
+
+      const rows = await service.list(makeActor({ role: EmployeeRole.ADMIN }), {});
+
+      expect(employeeService.nameLookupCalls).toHaveLength(1);
+      expect([...employeeService.nameLookupCalls[0]].sort()).toEqual(
+        [REQUESTER_ID, MANAGER_ID].sort()
+      );
+      expect(rows).toHaveLength(3);
+    });
+
+    it('scopes an EMPLOYEE to their own requests only', async () => {
+      await repository.create(makeRequest({ id: 'lr-own', employeeId: REQUESTER_ID }));
+      await repository.create(makeRequest({ id: 'lr-other', employeeId: MANAGER_ID }));
+
+      const rows = await service.list(makeActor(), {});
+
+      expect(rows.map((r) => r.id)).toEqual(['lr-own']);
+    });
+
+    it('scopes a MANAGER to their own plus direct reports, and an ADMIN to all', async () => {
+      await repository.create(makeRequest({ id: 'lr-own', employeeId: MANAGER_ID }));
+      await repository.create(makeRequest({ id: 'lr-report', employeeId: REQUESTER_ID }));
+
+      const managerRows = await service.list(
+        makeActor({ id: MANAGER_ID, role: EmployeeRole.MANAGER }),
+        {}
+      );
+      expect(managerRows.map((r) => r.id).sort()).toEqual(['lr-own', 'lr-report'].sort());
+
+      const adminRows = await service.list(
+        makeActor({ id: 'admin-1', role: EmployeeRole.ADMIN }),
+        {}
+      );
+      expect(adminRows.map((r) => r.id).sort()).toEqual(['lr-own', 'lr-report'].sort());
+    });
+
+    it('returns an empty array without calling the name helper when nothing matches', async () => {
+      employeeService.nameLookupCalls.length = 0;
+
+      const rows = await service.list(makeActor(), {});
+
+      expect(rows).toEqual([]);
+      expect(employeeService.nameLookupCalls).toHaveLength(1);
+      expect(employeeService.nameLookupCalls[0]).toEqual([]);
     });
   });
 });

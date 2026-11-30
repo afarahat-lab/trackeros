@@ -1,0 +1,9 @@
+[
+  {
+    "path": "(end-of-run validation)",
+    "reason": "`.gestalt/05a113de-b3cc-42d3-90ab-d49b9dcd6f34/context_files.json` changed and is not in this node's `produces`",
+    "agent": "context-agent",
+    "governance": false,
+    "proposed": "(nothing was applied: a failed run applies nothing)"
+  }
+]

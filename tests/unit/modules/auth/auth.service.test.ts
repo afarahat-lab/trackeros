@@ -53,6 +53,9 @@ describe('AuthService.login', () => {
       getEmployeeProfileById: async () => {
         throw new Error('getEmployeeProfileById is not exercised by AuthService.login');
       },
+      getEmployeeNamesByIds: async () => {
+        throw new Error('getEmployeeNamesByIds is not exercised by AuthService.login');
+      },
     };
     return new AuthService(employeeService);
   }
