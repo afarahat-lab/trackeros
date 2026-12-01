@@ -5,6 +5,23 @@ import { Employee, IEmployeeService } from '../../../../src/modules/employee';
 import { NotFoundError, UnauthorizedError } from '../../../../src/shared/errors';
 import { EmployeeRole, EmploymentStatus } from '../../../../src/shared/types';
 
+/**
+ * Resolve the signing secret the service signs with, narrowed from `string | undefined`.
+ *
+ * The Jest setup file (tests/setup/jwt-secret.ts) guarantees the variable is populated
+ * before any test module loads, so its absence is a hard failure rather than a degraded
+ * mode — mirroring the guard in src/shared/auth/index.ts.
+ */
+function resolveJwtSecret(): string {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error(
+      'JWT_SECRET is not set — tests/setup/jwt-secret.ts must populate it before tests load.',
+    );
+  }
+  return secret;
+}
+
 function makeEmployee(overrides: Partial<Employee> = {}): Employee {
   return {
     id: 'emp-1',
@@ -63,7 +80,7 @@ describe('AuthService.login', () => {
   // The signing secret is supplied by the Jest setup file (tests/setup/jwt-secret.ts),
   // which uses the environment's JWT_SECRET when present and otherwise mints an
   // ephemeral one. No secret is committed or assigned a literal here.
-  const jwtSecret = process.env.JWT_SECRET as string;
+  const jwtSecret = resolveJwtSecret();
 
   it('returns a token and a profile (never passwordHash) on correct credentials', async () => {
     const service = serviceWith(jest.fn(async () => employee));
