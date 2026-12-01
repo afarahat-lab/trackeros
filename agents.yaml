@@ -32,6 +32,11 @@
 agents:
 
   intent-agent:
+    # 🔴 `runtime: base-agent` (owner, 2026-12-01) — the platform's legacy loop, which ran a
+    # `profile: intent` role, was deleted. This role is on no pipeline node; `gestalt agent test
+    # intent-agent` runs it on `BaseAgent`, writing its spec as a diagnostic `phase_spec`
+    # artifact and applying the same clarification check as before.
+    runtime: base-agent
     # 🔴 REQUIRED FOR AN APPEND PROFILE since 2026-11-13, and this project never received it:
     # the bound is what stops a `save_` loop and unset means UNBOUNDED, so the loader REFUSES
     # the role. Measured 2026-11-18: this role could not load at all here. The value is the
@@ -56,7 +61,6 @@ agents:
       - readFile   # §config-migration — explicit platform grant
       - searchFiles
     prompt_extensions: []
-    profile: intent
     # 🔴 THE PROMPT TEXT, FROM THE TEMPLATE (2026-11-18). It lived in the platform's Python
     # `AppendProfile` and reached the prompt only because the legacy dispatch fell back to it.
     # The base-agent runtime reads ONLY config (`BaseAgent.extra_instructions` -> 
@@ -928,6 +932,16 @@ agents:
           description: pass | concerns | block
       required_non_empty: []
   context-fixer:
+    # 🔴 `runtime: base-agent` (owner, 2026-12-01), SWITCHED AND UNEXERCISED: no pipeline node
+    # names this role and nothing dispatches it, so the switch is what lets the platform's
+    # legacy loop go, not evidence the role works. The base-agent runtime refuses a role with no
+    # hard stop, and this block declared none; the bound is the shipped template's.
+    runtime: base-agent
+    max_iterations: 40
+    provisional:
+      reason: "zero recorded generations — no pipeline node names this role and nothing
+        dispatches it, so there is nothing to size a bound from. The shipped template's
+        request bound, declared explicitly when the role switched to runtime: base-agent"
     role: "Technical writer"
     goal: "Apply additive context-file edits that resolve maintenance findings"
     llm:
