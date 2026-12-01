@@ -91,15 +91,11 @@ class FakeEmployeeService implements IEmployeeService {
     throw new Error('Not implemented');
   }
 
+  // Declared with the interface's exact signature so this fake stays assignable to
+  // IEmployeeService without a cast. BalanceService never calls it, so the member is an
+  // unreachable stub; the display-name policy stays owned by the employee module.
   async getEmployeeNamesByIds(ids: string[]): Promise<Map<string, string>> {
-    const names = new Map<string, string>();
-    for (const id of ids) {
-      const employee = this.rows.find((e) => e.id === id);
-      if (employee) {
-        names.set(id, `${employee.firstName} ${employee.lastName}`);
-      }
-    }
-    return names;
+    throw new Error('getEmployeeNamesByIds is not exercised by BalanceService');
   }
 }
 
