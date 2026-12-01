@@ -2,18 +2,39 @@
 
 Findings from the FEATURE-level review — one pass over everything this feature built, scoped to its diff against the default branch. Per-phase gate findings live in each phase's `.gestalt/<correlation id>/` folder.
 
-**1 open · 0 fixed** after 3 attempts.
+**4 open · 0 fixed** after 4 attempts.
 
 A finding is `fixed` when it stopped being reported AND its file changed — something was done about it. It is `superseded` when it stopped being reported and its file did NOT change: the rule that produced it changed, not the code. Findings are never removed from this file — one that lists only what is currently broken cannot show you that anything got better, and one that calls both of those "fixed" cannot show you which.
 
 | status | rule | location | first seen | resolved | finding |
 |---|---|---|---|---|---|
-| 🔴 open | `review/type-safety` | `tests/unit/modules/auth/auth.service.test.ts:66` | attempt 1 | — | [review/type-safety] The phase spec for this change states the constraint verbatim: "Strict TypeScript applies (HARNESS constraint `no-any`): the secret is narrowed from `string \| undefined` with a guard, never cast with `as string` and never typed `any`", and its success criterion is "the resolved secret is narrowed from `string \| undefined` with a guard rather than cast". This line resolves the secret with an `as string` cast instead of a guard, so the stated constraint and success criterion are unmet. (The cast is also unsound in principle: it asserts non-undefined for a value the type system still sees as `string \| undefined`.)   Evidence: "  const jwtSecret = process.env.JWT_SECRET as string;"   Fix: Narrow with a guard instead of casting, e.g. `const jwtSecret = process.env.JWT_SECRET; if (!jwtSecret) { throw new Error('JWT_SECRET is not set for the auth service tests'); }` — the setup file (tests/setup/jwt-secret.ts) guarantees the variable is populated, so the guard never … |
+| 🔴 open | `no-hardcoded-secrets` | `tests/setup/jwt-secret.ts:12` | attempt 4 | — | [no-hardcoded-secrets] No violation: the setup file mints an ephemeral secret at runtime via `randomBytes(48)` and never commits a literal; the previously hardcoded `'unit-test-jwt-secret'` literal was removed from auth.service.test.ts. Recorded to confirm the added lines were checked against the no-hardcoded-secrets constraint.   Evidence: "const ephemeralSecret = randomBytes(48).toString('base64');" |
+| 🔴 open | `review/type-safety` | `tests/unit/modules/auth/auth.service.test.ts:66` | attempt 1 | — | [review/type-safety] RESOLVED. The previously flagged line 66 no longer exists in that form. The old code cast the secret with `process.env.JWT_SECRET as string` and assigned a hardcoded literal `process.env.JWT_SECRET = 'unit-test-jwt-secret'` in beforeAll. The file now narrows the secret with an explicit guard in `resolveJwtSecret()` (`const secret = process.env.JWT_SECRET; if (!secret) { throw ... } return secret;`) and uses `const jwtSecret = resolveJwtSecret();` with `jwt.verify(token, jwtSecret)`. No `as string` cast, no `any`, no hardcoded secret remains. Verified by reading the file and by `npx tsc -p tsconfig.test.json --noEmit` (exit 0) and the suite passing.   Evidence: "getEmployeeByEmail," |
+| 🔴 open | `secret-scan/assigned-secret` | `tests/unit/modules/auth/auth.service.test.ts:83` | attempt 4 | — | [secret-scan/assigned-secret] a credential appears to be committed here. Remove it from the repository, ROTATE it, and move the value to the project's secret store — a secret that reached a commit is compromised even after the commit is reverted. |
+| 🔴 open | `no-any` | `tests/unit/modules/balance/balance.service.test.ts:93` | attempt 4 | — | [no-any] No violation: the added member is fully typed (`ids: string[]`, `Promise<Map<string, string>>`) with no `any` and no cast; the file typechecks under strict TS (`tsc -p tsconfig.test.json --noEmit` exit 0). Recorded only to confirm the added lines were checked.   Evidence: "async getEmployeeNamesByIds(ids: string[]): Promise<Map<string, string>> {" |
 
 ## Offending lines
 
 - **tests/unit/modules/auth/auth.service.test.ts:66** — `review/type-safety` (open)
 
   ```
-    const jwtSecret = process.env.JWT_SECRET as string;
+  getEmployeeByEmail,
+  ```
+
+- **tests/unit/modules/balance/balance.service.test.ts:93** — `no-any` (open)
+
+  ```
+  async getEmployeeNamesByIds(ids: string[]): Promise<Map<string, string>> {
+  ```
+
+- **tests/setup/jwt-secret.ts:12** — `no-hardcoded-secrets` (open)
+
+  ```
+  const ephemeralSecret = randomBytes(48).toString('base64');
+  ```
+
+- **tests/unit/modules/auth/auth.service.test.ts:83** — `secret-scan/assigned-secret` (open)
+
+  ```
+  const jwtSecret = re***************);
   ```
