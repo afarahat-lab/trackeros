@@ -1,0 +1,135 @@
+{
+  "successCriteria": [
+    {
+      "description": "tests/unit/modules/auth/auth.service.test.ts contains no `as string` cast on the JWT secret and no `any`: the secret is narrowed from `string | undefined` by an explicit guard that throws when the variable is absent, and the narrowed value is what the token is verified with.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The file assigns no secret literal to the environment (no `process.env.JWT_SECRET = '<literal>'` anywhere, in beforeAll or otherwise): the signing secret is taken from the environment, which the Jest setup file populates before any test module loads.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "`npx tsc -p tsconfig.test.json --noEmit` exits 0 with the file as written — the test tree (which tsconfig.json excludes) type-checks, so the fix does not merely silence Jest.",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "The auth.service unit suite passes under Jest, and the token assertion still proves the minted token is a real JWT carrying the actor's subject and role claims — verified under the same secret the service signs with — rather than being weakened to a non-empty-string check.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The file still supplies a complete, structurally faithful IEmployeeService fake (every interface member present, including the display-name lookup added in Phase 1) with no `as unknown as` / `as any` escape hatch, so the interface member and its four fakes remain one green typecheck unit.",
+      "testable": true,
+      "layer": "unit"
+    }
+  ],
+  "constraints": [
+    "The phase modifies exactly one file: tests/unit/modules/auth/auth.service.test.ts. No source file, no jest config, no setup file, no tsconfig, and no other test file may be touched — in particular src/shared/auth/index.ts, tests/setup/jwt-secret.ts, jest.config.js and tsconfig.test.json stay byte-identical.",
+    "No hardcoded secret may be introduced anywhere in the file (HARNESS.json constraints.rules `no-hardcoded-secrets`, severity critical, enforced by the CI `quality` job's Security scan). A test-only literal is still a committed secret: the value must come from the environment.",
+    "No `any` and no assertion that defeats the compiler (HARNESS.json constraints.rules `no-any`, severity high, enforced by the CI `quality` job's Lint step). Narrow `string | undefined` with a guard, not with a cast.",
+    "The fix must not be achieved by weakening the test: the login assertions (token is a real JWT with the actor's claims, profile never carries passwordHash/terminationDate, wrong email and wrong password are indistinguishable UnauthorizedErrors) stay as they are.",
+    "The file stays a pure unit test: it fakes IEmployeeService and touches no database — no pool, no client, no module-level db helper, no IUnitOfWork, no transaction (GP-001 and AGENTS.md 'Architecture rules' item 5).",
+    "No new dependency: the file may only import what package.json already declares (bcrypt, jsonwebtoken) plus repository modules. A missing secret must fail loudly at load, never fall back to a default or a generated value inside this file."
+  ],
+  "outOfScope": [
+    "The separate secret-scan / assigned-secret concern about the test-local secret resolution (whether a guard inside a test file is acceptable to the scanner, and which phase owns it). Nothing in PLAN.md or the reconciled architecture decides it — the auth module owns only 'bcrypt compare + signToken' and carries no secret-handling rule — so it is carried forward as its own finding rather than closed or silently folded into this fix.",
+    "Any edit to src/shared/auth/index.ts, tests/setup/jwt-secret.ts, jest.config.js or tsconfig.test.json. The production guard and the setup-file seeding are the reference patterns this file mirrors; they are not the defect.",
+    "Any change to the shape of the four IEmployeeService fakes beyond what Phase 1 landed — the auth fake's display-name member stays exactly as it is; this phase fixes the secret handling only.",
+    "Any new test file, new test case, or new assertion beyond the existing auth.service suite — the phase discharges one finding in one existing file.",
+    "Any change to AuthService, the login flow, authRoutes, or the JWT claim/identity shape — the production behaviour under test is unchanged."
+  ],
+  "ambiguities": [
+    {
+      "description": "The intent says 'fix them in place', but the prescription for the single finding is marked RESOLVED and the described violation is already absent from the file. It is not stated whether the phase is an edit or a verification.",
+      "options": [
+        "Verification-only: confirm the stated properties hold in the file as it stands and edit only if a violation is actually found",
+        "Re-apply the described fix unconditionally, rewriting the secret handling even though it already satisfies the prescription"
+      ],
+      "impactIfWrong": "low"
+    }
+  ],
+  "entityInvariants": [
+    {
+      "entity": "IEmployeeService fake (tests/unit/modules/auth/auth.service.test.ts)",
+      "mustExistOrExtend": true,
+      "invariant": "It is a complete structural implementation of the interface — every member exists, including the display-name lookup — and it is never produced by a cast. Members the login flow does not exercise throw an explicit error naming themselves rather than returning a fabricated value, so an accidental call fails loudly instead of silently passing."
+    },
+    {
+      "entity": "JWT signing secret (test scope)",
+      "mustExistOrExtend": true,
+      "invariant": "It is read from the environment, never written to source, and never observed as `undefined` at the point of use: the test resolves it once at module load and treats absence as a hard failure. The value the test verifies with is the same value the service signs with, so a token minted under a different secret can never pass."
+    }
+  ],
+  "interfaceConstraints": [
+    {
+      "operation": "Resolve the JWT signing secret for the test (a test-local step, not a production interface)",
+      "authRule": "Test-only; no authentication boundary is crossed and no production code path is changed.",
+      "idempotent": true,
+      "errorSemantics": "Returns a non-optional string. When the environment variable is absent it throws immediately with a message naming the missing variable and the setup file responsible for populating it — it never returns undefined, never falls back to a default, and never mints a value of its own."
+    },
+    {
+      "operation": "Construct the AuthService under test by injecting a fake IEmployeeService",
+      "authRule": "Test-only seam; the fake is passed through the constructor, so no module mocking, no internal reach-in, and no cast is used to satisfy the type.",
+      "idempotent": true,
+      "errorSemantics": "The fake's unexercised members throw an explicit error naming the member; the exercised member is supplied per test case, so a test that accidentally depends on an unexercised member fails rather than passing on a stub value."
+    }
+  ],
+  "consistencyRequirements": [
+    {
+      "requirement": "The test's secret narrowing must mirror the existing production pattern — read the environment variable into a local, throw when it is absent, then use the narrowed value — rather than inventing a different shape (a cast, a non-null assertion, or a default).",
+      "referencePath": "src/shared/auth/index.ts"
+    },
+    {
+      "requirement": "The fake must match the current IEmployeeService interface member-for-member (createEmployee, getEmployeeById, getEmployeeByEmail, getEmployeesByManagerId, getEmployeeProfileById, getEmployeeNamesByIds) — no member added, renamed or omitted, and no cast used to bridge a mismatch.",
+      "referencePath": "src/modules/employee/employee.service.interface.ts"
+    },
+    {
+      "requirement": "The secret the test reads must be the one the Jest setup file seeds before any test module loads (environment value when present, otherwise an ephemeral generated value) — the test must not seed, override or duplicate that responsibility.",
+      "referencePath": "tests/setup/jwt-secret.ts"
+    },
+    {
+      "requirement": "The file must remain inside the set type-checked by the test-tree config (include: src + tests, jest globals available only there), so the fix is verified by `tsc -p tsconfig.test.json --noEmit` and not only by Jest.",
+      "referencePath": "tsconfig.test.json"
+    },
+    {
+      "requirement": "Imports stay on the module entry points — AuthService from the auth module's index and Employee/IEmployeeService from the employee module's index — never into a module's internals (AGENTS.md 'Architecture rules' rule 1).",
+      "referencePath": "src/modules/employee/index.ts"
+    }
+  ],
+  "integrationPoints": [
+    {
+      "target": "jest.config.js (setupFiles: tests/setup/jwt-secret.ts)",
+      "why": "The file's secret resolution depends on the setup file having run first; the suite must keep passing under the existing Jest config with no config change."
+    },
+    {
+      "target": "tsconfig.test.json (test-tree typecheck)",
+      "why": "This is the gate that actually catches a type error in a test file — `npm run build` excludes tests — so the fix is only real if this config type-checks the file clean."
+    },
+    {
+      "target": "CI `quality` job — Lint (no-any) and Security scan (no-hardcoded-secrets)",
+      "why": "Both HARNESS.json constraints are enforced there; a cast or a literal secret in this file fails the pipeline rather than the review."
+    },
+    {
+      "target": "src/shared/auth/index.ts — signToken",
+      "why": "AuthService mints the token the test verifies, and signToken reads the same environment secret; the test's resolved secret must be that same value or the assertion is meaningless."
+    },
+    {
+      "target": "The four IEmployeeService fakes (auth, employee.routes, balance.service, leave.service test files)",
+      "why": "The auth fake is one of the four that must stay in lockstep with the interface; changing its shape here without the others leaves the test tree red."
+    }
+  ],
+  "scope": {
+    "affectedDomains": [
+      "auth",
+      "employee"
+    ],
+    "affectedLayers": [
+      "test"
+    ],
+    "isBreakingChange": false,
+    "estimatedComplexity": "small"
+  }
+}

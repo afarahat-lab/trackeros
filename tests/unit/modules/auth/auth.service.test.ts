@@ -63,7 +63,9 @@ describe('AuthService.login', () => {
       getEmployeeById: async () => {
         throw new Error('getEmployeeById is not exercised by AuthService.login');
       },
-      getEmployeeByEmail,
+      // Pin the exercised member's signature explicitly at the interface boundary so it
+      // cannot silently drift from IEmployeeService; the value is forwarded, not re-typed.
+      getEmployeeByEmail: (email: string): Promise<Employee> => getEmployeeByEmail(email),
       getEmployeesByManagerId: async () => {
         throw new Error('getEmployeesByManagerId is not exercised by AuthService.login');
       },
