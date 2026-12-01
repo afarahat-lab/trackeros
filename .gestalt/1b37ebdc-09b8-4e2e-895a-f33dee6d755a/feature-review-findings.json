@@ -1,6 +1,6 @@
 {
   "scope": "feature 1b37ebdc-09b8-4e2e-895a-f33dee6d755a",
-  "attempts": 6,
+  "attempts": 7,
   "findings": [
     {
       "rule_id": "review/type-safety",
@@ -26,10 +26,10 @@
       "quoted_line": "async getEmployeeNamesByIds(ids: string[]): Promise<Map<string, string>> {",
       "severity": "",
       "agent_role": "",
-      "status": "open",
+      "status": "fixed",
       "first_seen_attempt": 4,
       "last_seen_attempt": 6,
-      "fixed_at_attempt": null,
+      "fixed_at_attempt": 7,
       "file_digest": "f90066405fc513bd37628ac3ede21dca",
       "approval_item": "",
       "rejected_reason": ""
