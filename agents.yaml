@@ -655,8 +655,8 @@ agents:
     # budget of 790k (the platform scales the default with diff size). The frontend
     # phase adds a whole second build — package.json, tsconfig, vite config and a
     # component tree — so the diff the gate must read is far larger than a backend
-    # phase's. 1.2M matches the documented ceiling the whole-codebase global gate
-    # already runs under, so it is a known-survivable bound rather than a guess.
+    # phase's. 1.2M matched the documented ceiling the whole-codebase gate ran under
+    # (that gate was removed on 2026-12-01), so it was a known-survivable bound rather than a guess.
     # 🔴 RE-BASED FOR THE WEIGHTED COUNTER (1,600,000 -> 2,000,000), 2026-11-20, and it is
     # NOT a raise. `runtime: base-agent` counts a budget with the price table's weights
     # (cache x0.02, output x4.0) where the legacy loop used 0.10 and 1.0, so the same
@@ -811,8 +811,8 @@ agents:
     # budget of 790k (the platform scales the default with diff size). The frontend
     # phase adds a whole second build — package.json, tsconfig, vite config and a
     # component tree — so the diff the gate must read is far larger than a backend
-    # phase's. 1.2M matches the documented ceiling the whole-codebase global gate
-    # already runs under, so it is a known-survivable bound rather than a guess.
+    # phase's. 1.2M matched the documented ceiling the whole-codebase gate ran under
+    # (that gate was removed on 2026-12-01), so it was a known-survivable bound rather than a guess.
     # 🔴 RE-BASED FOR THE WEIGHTED COUNTER (1,600,000 -> 2,000,000), 2026-11-20, and it is
     # NOT a raise. `runtime: base-agent` counts a budget with the price table's weights
     # (cache x0.02, output x4.0) where the legacy loop used 0.10 and 1.0, so the same
@@ -1782,77 +1782,3 @@ agents:
 #     prompt: |
 #       Check JSDoc on these files: {{artifacts}}
 #       Return JSON: { "passed": true, "findings": [], "summary": "ok" }
-
-  # The BACKGROUND whole-codebase gate. Not on the phase pipeline, so the validator
-  # never demanded it while a platform baseline supplied it; the baseline is gone (a
-  # template owns its agents), so it is declared here.
-  global-gate-agent:
-    role: Whole-codebase architectural auditor
-    goal: 'Audit the ENTIRE codebase for cross-cutting architectural drift the per-phase diff-scoped
-      gate cannot see: duplicate/redefined types, layering violations visible from the importer''s
-      side, barrel-import violations, and accumulated rule breaches'
-    llm:
-      model: gestalt-reasoning
-      temperature: 0.0
-      max_tokens: 40000
-    tools:
-      - executeScript
-      - readFile
-      - searchFiles
-      - getFileTree
-      - gitDiff
-    reference_paths:
-    - HARNESS.json
-    - docs/ARCHITECTURE.md
-    - docs/GOLDEN_PRINCIPLES.md
-    # 🔴 TEMPORARY (2026-09-28) — 60 -> 120, purely to keep this whole-tree tier above the
-    # per-phase one raised to 85 above. Not evidence about this agent: it has never capped.
-    max_iterations: 120
-    # 🔴 HELD AGAINST THE TEMPLATE (2026-11-10). The template's sweep went to 60 / 1,200,000;
-    # this tier reads the WHOLE tree of this project, which is what these values were measured
-    # against.
-    hold:
-      max_iterations: "whole-tree sweep on this repository; the budget bound at ~iteration 77 of 120 before the raise, so iterations were not the limit being hit"
-      token_budget: "120 turns x 15,584 measured tokens/turn needs 1,870,080; below that the budget binds first and the operator-facing note names the wrong knob. Still the LEGACY rate, correctly: this role stays on the legacy loop — it has zero generations in the trace store and no pipeline node names it, so there is nothing to re-base from"
-    token_budget: 2000000
-    schema:
-      models:
-        _Finding:
-          fields:
-            rule_id:
-              type: str
-              optional: false
-              description: Which rule was violated (the constraint id)
-            file:
-              type: str
-              optional: false
-              description: Path to the file containing the violation
-            line:
-              type: int
-              optional: true
-              description: 1-based line number, omit if file-wide
-            quoted_line:
-              type: str
-              optional: false
-              description: The exact offending line, copied verbatim
-            explanation:
-              type: str
-              optional: false
-              description: What is wrong and why this line violates the rule
-            severity:
-              type: str
-              optional: false
-              enum:
-              - low
-              - medium
-              - high
-              - critical
-      fields: {}
-      append:
-        findings: _Finding
-      finalize:
-        summary:
-          type: str
-          optional: false
-          description: One-line summary, e.g. "2 violations found"
-      required_non_empty: []

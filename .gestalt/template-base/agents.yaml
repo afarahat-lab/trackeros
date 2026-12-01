@@ -719,14 +719,15 @@ agents:
     # token_budget 1,000,000 -> 1,600,000, so ITERATIONS stay the binding bound: the truncated runs
     # spent 721,751 / 40 = ~18,000 per iteration, so 80 iterations need ~1,450,000 and this budget
     # binds at ~89. At 1,000,000 it would bind at ~55 — BEFORE the new cap — which is the shape
-    # that made global-gate-agent's budget bind at ~iteration 77 of 120.
+    # that made the whole-codebase gate agent's budget bind at ~iteration 77 of 120 (that role
+    # was removed on 2026-12-01).
     #
     # 🔴 1,600,000 AND NOT 2,000,000, which is what "double it in proportion" would have given.
-    # Two bounds say otherwise and the first was caught by an existing test rather than by me:
-    #   * `test_global_gate_agent_baseline_larger_but_still_bounded` requires the WHOLE-TREE gate's
-    #     budget to exceed this per-phase one, and global-gate-agent is at 2,000,000 — which is
-    #     also `GATE_TOKEN_BUDGET_CEILING`, so it cannot move. Equalising them would have inverted
-    #     a two-tier invariant that test exists to protect.
+    # Two bounds said otherwise and the first was caught by an existing test rather than by me:
+    #   * a test then required the WHOLE-TREE gate's budget to exceed this per-phase one, and that
+    #     gate was at 2,000,000 — also `GATE_TOKEN_BUDGET_CEILING` at the time. Equalising them
+    #     would have inverted a two-tier invariant. (The whole-tree gate agent and that test were
+    #     removed on 2026-12-01.)
     #   * 1,600,000 is review-agent's budget at the same 80 iterations, and the two agents run on
     #     the SAME slices of the same diff. Giving them the same shape is a better answer than a
     #     proportional one: a difference between them would need its own justification.
@@ -1369,91 +1370,3 @@ agents:
     reference_paths:
     - HARNESS.json
     - docs/ARCHITECTURE.md
-
-  # The BACKGROUND whole-codebase gate. Not on the phase pipeline — GlobalGateWorkflow
-  # resolves it by name — so the pipeline validator never demanded it and it was the one
-  # agent this template inherited WHOLE from the platform. Declared here now: it runs the
-  # same constraint machinery as constraint-agent (same tools, same schema) over the entire
-  # tree instead of one diff, which is why its budgets are the larger of the two tiers.
-  global-gate-agent:
-    role: Whole-codebase architectural auditor
-    goal: 'Audit the ENTIRE codebase for cross-cutting architectural drift the per-phase diff-scoped
-      gate cannot see: duplicate/redefined types, layering violations visible from the importer''s
-      side, barrel-import violations, and accumulated rule breaches'
-    llm:
-      model: null
-      temperature: 0.0
-      max_tokens: 4000
-    tools:
-      - executeScript
-      - readFile
-      - searchFiles
-      - getFileTree
-      - gitDiff
-    reference_paths:
-    - HARNESS.json
-    - docs/ARCHITECTURE.md
-    - docs/GOLDEN_PRINCIPLES.md
-    # 🔴 TEMPORARY (2026-09-28) — raised 60 -> 120 to KEEP this tier above the per-phase one.
-    # Not evidence about this agent: the whole-tree sweep has never been observed capping.
-    # `test_gate_budget_config` pins global > per-phase so a recalibration cannot silently
-    # invert them, and raising the per-phase cap to 85 would have done exactly that. The
-    # invariant's PURPOSE is that a whole-tree audit may explore more than a 7-file diff
-    # review, so following it means moving this one too. 120 x 8,981/turn = 1,077,720,
-    # inside the existing 1.2M budget, so the budget stays untouched. Reverts with the
-    # per-phase raise above.
-    max_iterations: 120
-    # 🔴 1,200,000 -> 2,000,000 (2026-10-11) — a PRE-EXISTING disagreement between this agent's
-    # two bounds, found by extending `test_the_gate_s_budget_cannot_bind_before_its_ITERATION_cap`
-    # from the constraint-agent to every bounded gate agent.
-    #
-    # At `max_iterations: 120` and 15,584 measured tokens/turn the work needs 1,870,080, so the
-    # BUDGET bound first — at roughly iteration 77 of 120. A sweep cut there reports a budget
-    # truncation, and the operator-facing note then names the wrong knob: raising the budget was
-    # in fact the right move here, but only by accident, and raising the iteration cap (the
-    # number that looks binding) would have done nothing.
-    #
-    # Nothing was changed about this agent today. It was wrong already, and a per-agent invariant
-    # that covered one of three agents is a convention rather than an invariant.
-    token_budget: 2000000
-    schema:
-      models:
-        _Finding:
-          fields:
-            rule_id:
-              type: str
-              optional: false
-              description: Which rule was violated (the constraint id)
-            file:
-              type: str
-              optional: false
-              description: Path to the file containing the violation
-            line:
-              type: int
-              optional: true
-              description: 1-based line number, omit if file-wide
-            quoted_line:
-              type: str
-              optional: false
-              description: The exact offending line, copied verbatim
-            explanation:
-              type: str
-              optional: false
-              description: What is wrong and why this line violates the rule
-            severity:
-              type: str
-              optional: false
-              enum:
-              - low
-              - medium
-              - high
-              - critical
-      fields: {}
-      append:
-        findings: _Finding
-      finalize:
-        summary:
-          type: str
-          optional: false
-          description: One-line summary, e.g. "2 violations found"
-      required_non_empty: []
