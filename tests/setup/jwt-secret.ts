@@ -9,6 +9,6 @@ import { randomBytes } from 'crypto';
  * written to a tracked file, and the generated value authenticates nothing real.
  */
 if (!process.env.JWT_SECRET) {
-  const ephemeralSecret = randomBytes(48).toString('base64');
-  process.env.JWT_SECRET = ephemeralSecret;
+  const generatedSecret = randomBytes(48).toString('base64');
+  process.env.JWT_SECRET = generatedSecret;
 }
