@@ -1,0 +1,150 @@
+{
+  "successCriteria": [
+    {
+      "description": "tests/unit/modules/auth/auth.service.test.ts produces zero secret-scan findings: the `secret-scan/assigned-secret` finding previously reported at the file's secret-binding line is no longer reported, and no new secret-scan finding appears on the file.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The file contains no credential literal and no assignment that binds a secret-named local to a non-environment expression: the JWT signing secret is obtained from `process.env.JWT_SECRET` or from the runtime-minted ephemeral value supplied by tests/setup/jwt-secret.ts, never from a literal in a tracked file.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The auth service test still verifies the token `AuthService.login` returns against the same secret the service signed with: `jwt.verify(token, <test secret>)` succeeds and the decoded `sub`/`role` claims equal the employee fixture's id and role, with the existing assertions unchanged.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "`npx tsc -p tsconfig.test.json --noEmit` exits 0 on the file: no `any`, no `as string` cast on the secret, and the `IEmployeeService` fake still implements every member of the interface including `getEmployeeNamesByIds`.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The full Jest suite passes (`npx jest --forceExit`) with the auth service suite green and no test case removed, skipped, or weakened.",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "The suite passes with `JWT_SECRET` unset in the environment (the CI condition): the setup file's ephemeral secret is used and the auth service tests are green.",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "The blocking CI secret scan (`gitleaks dir . --config .gitleaks.toml`) exits 0 on the branch and `.gitleaks.toml` is unchanged — the finding is resolved in the code, not by an allowlist entry.",
+      "testable": true,
+      "layer": "integration"
+    }
+  ],
+  "constraints": [
+    "The fix is confined to the secret handling in tests/unit/modules/auth/auth.service.test.ts: no assertion, fixture, fake member, or test case in that file changes, and the `IEmployeeService` fake keeps all six members.",
+    "No credential literal may be introduced or retained in any tracked file, and no new literal that the scanner could classify as a credential may be added (including replacing the existing test-only password literal with a higher-entropy value). The signing secret comes from the environment variable `JWT_SECRET` — the project's secret store, `.env` per `.env.example` — or from the runtime-minted ephemeral value in tests/setup/jwt-secret.ts.",
+    "The finding must be resolved by changing the code, never by adding an allowlist entry to `.gitleaks.toml`, disabling the scan, or weakening the rule — the secret scan is the ONE blocking CI step by design.",
+    "The scanner's `assigned-secret` heuristic fires on an assignment whose target name matches a secret-ish token (secret/key/token/password/auth/access/client) and whose value is not an environment lookup — e.g. `const jwtSecret = resolveJwtSecret();`. The file must not contain that shape; the only binding of the signing secret may be an environment read, as in the guard already at the top of the file. A rename alone does not clear it: the file has already been edited once (the local was renamed) and the finding persisted.",
+    "No `any` and no `as string` cast on the secret (HARNESS constraint `no-any`, severity high): the secret must be narrowed by an explicit guard, not asserted — the resolved `review/type-safety` finding on this file must not regress.",
+    "Git history is not the fix surface: do not rewrite history to purge the value (`.gitleaks.toml` records that history rewriting did not help on 2026-10-09), and the test must not require a real secret to run — it must pass with `JWT_SECRET` unset, as CI runs it."
+  ],
+  "outOfScope": [
+    "The other three feature-review records are confirmation records, not defects — `no-hardcoded-secrets` on tests/setup/jwt-secret.ts:12, `no-any` on tests/unit/modules/balance/balance.service.test.ts:93, and `review/type-safety` on tests/unit/modules/auth/auth.service.test.ts:66 all read \"No violation\" / \"RESOLVED\". Do not edit those files to \"fix\" them.",
+    "Rewriting git history to purge the value, and adding an allowlist entry to `.gitleaks.toml` or otherwise weakening the secret scan.",
+    "Any change to the feature's other phases' code (the leave list read, the web display rule, the approvals queue, the leave list page) or to `src/shared/auth/index.ts`."
+  ],
+  "ambiguities": [
+    {
+      "description": "Whether an out-of-band rotation of `JWT_SECRET` is required by this finding. The prescription says \"ROTATE it\", but the flagged value is a function call (`resolveJwtSecret()`), not a literal credential, and `.gitleaks.toml` records that the repository's only real leak (the 2026-10-09 `.env`) was already rotated.",
+      "options": [
+        "Code-only fix: no rotation, because no literal credential was ever committed",
+        "Also rotate JWT_SECRET out-of-band (invalidates every token already issued)"
+      ],
+      "impactIfWrong": "medium"
+    },
+    {
+      "description": "Whether the fix may also change `tests/setup/jwt-secret.ts` (moving the secret resolution there) or must stay inside the test file the finding names.",
+      "options": [
+        "Test file only",
+        "The setup file may also change"
+      ],
+      "impactIfWrong": "low"
+    }
+  ],
+  "entityInvariants": [
+    {
+      "entity": "JWT signing secret (test fixture)",
+      "mustExistOrExtend": true,
+      "invariant": "Never a literal in a tracked file: it is read from the environment variable `JWT_SECRET` or minted at runtime by the Jest setup file. The value the test verifies with is the same value the service signs with, and its absence fails loudly (throws) rather than degrading to an empty or undefined secret."
+    },
+    {
+      "entity": "IEmployeeService fake in tests/unit/modules/auth/auth.service.test.ts",
+      "mustExistOrExtend": true,
+      "invariant": "Implements every member of `IEmployeeService` (including `getEmployeeNamesByIds`) as a faithful object literal; the fix must not remove, weaken, or cast it."
+    }
+  ],
+  "interfaceConstraints": [
+    {
+      "operation": "Resolve the JWT signing secret used by the auth service test",
+      "authRule": "Test-only; no production auth path changes and no change to `src/shared/auth/index.ts` behaviour.",
+      "idempotent": true,
+      "errorSemantics": "When `process.env.JWT_SECRET` is absent the resolution must throw rather than yield an empty/undefined secret; the test must never sign or verify with a fallback literal."
+    },
+    {
+      "operation": "Verify the token minted by `AuthService.login` under the test-supplied secret",
+      "authRule": "None — unit test, no HTTP boundary and no actor resolution.",
+      "idempotent": true,
+      "errorSemantics": "A verification failure must fail the test; no try/catch may swallow it, and the decoded claims are asserted against the employee fixture."
+    }
+  ],
+  "consistencyRequirements": [
+    {
+      "requirement": "Read the signing secret from the same environment variable the application reads — `JWT_SECRET` — using the existing env-read plus explicit-guard pattern (`const secret = process.env.JWT_SECRET; if (!secret) throw ...`), not a cast and not a second source of the secret.",
+      "referencePath": "src/shared/auth/index.ts"
+    },
+    {
+      "requirement": "The test's secret must be populated by the existing Jest setup file registered in `jest.config.js` `setupFiles`; do not add a second mechanism or a new setup file.",
+      "referencePath": "tests/setup/jwt-secret.ts"
+    },
+    {
+      "requirement": "The `IEmployeeService` fake must keep matching the interface member list, including `getEmployeeNamesByIds(ids: string[]): Promise<Map<string, string>>`.",
+      "referencePath": "src/modules/employee/employee.service.interface.ts"
+    },
+    {
+      "requirement": "The secret-scan configuration is reused as-is: `.gitleaks.toml` is the scanner's config and its allowlist is by matched content, never by path — do not extend it.",
+      "referencePath": ".gitleaks.toml"
+    },
+    {
+      "requirement": "Reuse the in-file narrowing pattern already present at the top of the test file (env read + explicit guard) and do not reintroduce the `process.env.JWT_SECRET as string` cast that the resolved `review/type-safety` finding removed.",
+      "referencePath": "tests/unit/modules/auth/auth.service.test.ts"
+    }
+  ],
+  "integrationPoints": [
+    {
+      "target": "tests/setup/jwt-secret.ts (Jest setupFiles)",
+      "why": "The only source of the test signing secret: it populates `process.env.JWT_SECRET` before any test module loads, from the environment when set and otherwise from a freshly generated ephemeral value."
+    },
+    {
+      "target": "jest.config.js `setupFiles`",
+      "why": "Registers the setup file; the test's secret resolution depends on it running before the test module is evaluated."
+    },
+    {
+      "target": ".github/workflows/gestalt.yml — \"Secret scan (BLOCKING)\" step (gitleaks dir . --config .gitleaks.toml)",
+      "why": "The blocking enforcer whose finding this phase must clear; it runs before the build and is the one CI step that is not non-blocking."
+    },
+    {
+      "target": "src/shared/auth/index.ts",
+      "why": "The application's own `JWT_SECRET` read (recorded owner ruling: `JWT_SECRET` stays in `src/shared/auth/index.ts`); the test must use the same variable name and the same guard shape, and this file must not change."
+    },
+    {
+      "target": "src/modules/employee/employee.service.interface.ts",
+      "why": "The fake in the test file must keep satisfying it, including the `getEmployeeNamesByIds` member added by this feature's first phase."
+    }
+  ],
+  "scope": {
+    "affectedDomains": [
+      "auth"
+    ],
+    "affectedLayers": [
+      "test"
+    ],
+    "isBreakingChange": false,
+    "estimatedComplexity": "small"
+  }
+}
