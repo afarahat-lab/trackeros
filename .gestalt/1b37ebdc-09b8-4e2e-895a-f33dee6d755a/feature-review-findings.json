@@ -1,0 +1,22 @@
+{
+  "scope": "feature 1b37ebdc-09b8-4e2e-895a-f33dee6d755a",
+  "attempts": 1,
+  "findings": [
+    {
+      "rule_id": "review/type-safety",
+      "file_path": "tests/unit/modules/auth/auth.service.test.ts",
+      "line": 66,
+      "message": "[review/type-safety] The phase spec for this change states the constraint verbatim: \"Strict TypeScript applies (HARNESS constraint `no-any`): the secret is narrowed from `string | undefined` with a guard, never cast with `as string` and never typed `any`\", and its success criterion is \"the resolved secret is narrowed from `string | undefined` with a guard rather than cast\". This line resolves the secret with an `as string` cast instead of a guard, so the stated constraint and success criterion are unmet. (The cast is also unsound in principle: it asserts non-undefined for a value the type system still sees as `string | undefined`.)\n  Evidence: \"  const jwtSecret = process.env.JWT_SECRET as string;\"\n  Fix: Narrow with a guard instead of casting, e.g. `const jwtSecret = process.env.JWT_SECRET; if (!jwtSecret) { throw new Error('JWT_SECRET is not set for the auth service tests'); }` — the setup file (tests/setup/jwt-secret.ts) guarantees the variable is populated, so the guard never …",
+      "quoted_line": "  const jwtSecret = process.env.JWT_SECRET as string;",
+      "severity": "",
+      "agent_role": "",
+      "status": "open",
+      "first_seen_attempt": 1,
+      "last_seen_attempt": 1,
+      "fixed_at_attempt": null,
+      "file_digest": "edcfbcb261c4a91c65217d89e268af99",
+      "approval_item": "",
+      "rejected_reason": ""
+    }
+  ]
+}
