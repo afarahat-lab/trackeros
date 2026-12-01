@@ -1,0 +1,153 @@
+{
+  "successCriteria": [
+    {
+      "description": "tests/unit/modules/balance/balance.service.test.ts contains no `any` type annotation, no `as any` / `<any>` assertion and no `@typescript-eslint/no-explicit-any` suppression; `npx eslint tests/unit/modules/balance/balance.service.test.ts --max-warnings 0` exits 0.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The `getEmployeeNamesByIds` member of `FakeEmployeeService` in tests/unit/modules/balance/balance.service.test.ts declares explicit parameter and return types (string[] in, Promise<Map<string, string>> out) with no `any` and no type assertion on the member.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "`npx tsc -p tsconfig.test.json --noEmit` exits 0, i.e. the test tree including tests/unit/modules/balance/balance.service.test.ts typechecks under strict TS.",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "`npm run build` (tsc --noEmit && npm run typecheck:tests) exits 0, so the test tree is typechecked by the same command CI runs.",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "`npx jest tests/unit/modules/balance/balance.service.test.ts` passes with the file's existing test cases unchanged — no test renamed, removed, skipped or weakened.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "`FakeEmployeeService` still satisfies `IEmployeeService`: the class declaration `implements IEmployeeService` compiles with the member present, proving the member is the interface-satisfying one and not dead code.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The phase's diff is confined to the test tree: no file under src/ is modified, and an empty diff is acceptable when the file already satisfies every invariant.",
+      "testable": true,
+      "layer": "unit"
+    }
+  ],
+  "constraints": [
+    "The other three `IEmployeeService` fakes (tests/unit/modules/auth/auth.service.test.ts, tests/unit/modules/employee/employee.routes.test.ts, tests/unit/modules/leave/leave.service.test.ts) are not edited; they already satisfy the interface.",
+    "Production code is frozen for this phase: src/modules/employee/employee.service.interface.ts, src/modules/employee/employee.service.ts and src/modules/balance/** are not edited — the interface member is already correct and is the reference the fake must match.",
+    "HARNESS constraint `no-any` (severity high, enforcer ci/quality/Lint) governs the touched lines: use `unknown` with type guards instead of `any`.",
+    "The finding must be closed by satisfying the rule, never by silencing it: no `eslint-disable` / `eslint-disable-next-line`, no `@ts-ignore` / `@ts-expect-error`, no `as unknown as T` cast, and no widening of the interface member (optional, `unknown`, `object`, `Record<string, string>`) to make the fake compile.",
+    "Strict TypeScript stays in force (no implicit any, strict null checks): the fix must not relax tsconfig.json or tsconfig.test.json.",
+    "A no-op is an acceptable outcome: if the file already satisfies every invariant, the phase closes on the verification commands (lint + tsconfig.test.json typecheck + jest) with an empty diff, and no cosmetic edit is invented to produce one.",
+    "The file's existing test cases and expectations stay byte-identical: this is a fix-in-place phase, not a rewrite.",
+    "No new dependency, no new test file, and no new test case for the balance fake's name lookup — the phase's test expectations are exactly the existing ones."
+  ],
+  "outOfScope": [
+    "The other three IEmployeeService fakes (auth, employee.routes, leave.service tests) — already satisfying the interface.",
+    "Any change to src/ production code — the employee interface/implementation and the balance module are frozen for this phase.",
+    "Relaxing the lint config or tsconfig strictness, or adding suppressions, to close the finding.",
+    "Adding a repository method, SQL or an employees join for name lookup.",
+    "Phases 2–5 of the feature (leave list read model, web wire contract and display rule, approvals queue, leave list page).",
+    "New tests exercising getEmployeeNamesByIds behaviour in the balance test file."
+  ],
+  "ambiguities": [
+    {
+      "description": "The balance fake implements the name lookup for real (`firstName + ' ' + lastName`) while PLAN Phase 1 says the four fakes get 'the minimal type-satisfying member and NOTHING else' and the other three throw. Should this phase reduce it to a throwing stub, or leave the working implementation?",
+      "options": [
+        "Leave it as-is — it is typed, harmless, and never called by the balance tests",
+        "Reduce it to a throwing stub matching the other three fakes, per PLAN Phase 1's wording"
+      ],
+      "impactIfWrong": "low"
+    }
+  ],
+  "entityInvariants": [
+    {
+      "entity": "Employee",
+      "mustExistOrExtend": true,
+      "invariant": "The display name is firstName + ' ' + lastName and is composed only by the employee module's getEmployeeNamesByIds; ids that cannot be resolved are omitted from the returned Map (never a thrown NotFoundError, never an empty-string name) and an empty input resolves to an empty Map."
+    },
+    {
+      "entity": "FakeEmployeeService (test double in tests/unit/modules/balance/balance.service.test.ts)",
+      "mustExistOrExtend": true,
+      "invariant": "It remains a structural implementation of IEmployeeService: every interface member is present, and the display-name member is declared with explicit parameter and return types, with no `any` and no type assertion anywhere in the class."
+    },
+    {
+      "entity": "IEmployeeService",
+      "mustExistOrExtend": true,
+      "invariant": "The display-name member is REQUIRED (not optional) and its signature is (ids: string[]) => Promise<Map<string, string>>; it is a pure read — no state change, no audit record, no transaction, no client parameter."
+    }
+  ],
+  "interfaceConstraints": [
+    {
+      "operation": "FakeEmployeeService.getEmployeeNamesByIds (the test double in tests/unit/modules/balance/balance.service.test.ts)",
+      "authRule": "N/A — test double, never reached through a route.",
+      "idempotent": true,
+      "errorSemantics": "Must be type-compatible with the interface member; the balance tests never call it, so it may throw or return an empty Map, but it must compile without an `any` and without a cast."
+    },
+    {
+      "operation": "IEmployeeService.getEmployeeNamesByIds(ids: string[]): Promise<Map<string, string>>",
+      "authRule": "None — in-process service method, not an HTTP endpoint; no RBAC, no request.user, no route guard applies.",
+      "idempotent": true,
+      "errorSemantics": "Never throws for an unresolvable id: unresolved ids are omitted from the Map; empty input resolves to an empty Map; never returns an empty-string name. Unchanged by this phase — the fake must match it exactly."
+    }
+  ],
+  "consistencyRequirements": [
+    {
+      "requirement": "The test tree is typechecked by this config (include: src, tests; strict inherited from tsconfig.json) via `npm run build` → `npm run typecheck:tests`; the file must stay inside that checked set.",
+      "referencePath": "tsconfig.test.json"
+    },
+    {
+      "requirement": "The member's declared signature must match the interface member exactly — same name, same parameter type, same return type — so the fake stays assignable to IEmployeeService.",
+      "referencePath": "src/modules/employee/employee.service.interface.ts"
+    },
+    {
+      "requirement": "The fake's shape must match the sibling fakes that already satisfy the interface (typed member, no `any`, no cast) rather than inventing a new pattern.",
+      "referencePath": "tests/unit/modules/leave/leave.service.test.ts"
+    },
+    {
+      "requirement": "The rule the finding cites is `@typescript-eslint/no-explicit-any: 'error'` — the only rule in the config, run by CI with `--max-warnings 0`; the fix must satisfy that rule as written, not a relaxed variant.",
+      "referencePath": "eslint.config.mjs"
+    },
+    {
+      "requirement": "The display-name policy is owned by the employee module's implementation; the fake must not become a second production expression of the naming rule.",
+      "referencePath": "src/modules/employee/employee.service.ts"
+    }
+  ],
+  "integrationPoints": [
+    {
+      "target": "npm run lint → eslint . --max-warnings 0",
+      "why": "The CI Lint step that enforces the no-any constraint the finding cites."
+    },
+    {
+      "target": "Jest unit suite (tests/unit/modules/balance/balance.service.test.ts)",
+      "why": "The file is executed by `npx jest --passWithNoTests --forceExit`; the member must not break the suite."
+    },
+    {
+      "target": "npm run build → tsc --noEmit && npm run typecheck:tests",
+      "why": "The test tree is typechecked here; a required interface member with a mistyped fake fails the build."
+    },
+    {
+      "target": "src/modules/leave/leave.service.ts (calls employeeService.getEmployeeNamesByIds)",
+      "why": "The only production caller of the member; the fake must mirror the same signature so the interface stays a single contract."
+    },
+    {
+      "target": "src/modules/balance/balance.service.ts (constructor takes IEmployeeService)",
+      "why": "The fake is injected into BalanceService in the test; the interface contract is what the test double stands in for, so the fake must stay assignable."
+    }
+  ],
+  "scope": {
+    "affectedDomains": [
+      "balance",
+      "employee"
+    ],
+    "affectedLayers": [
+      "tests"
+    ],
+    "isBreakingChange": false,
+    "estimatedComplexity": "small"
+  }
+}
