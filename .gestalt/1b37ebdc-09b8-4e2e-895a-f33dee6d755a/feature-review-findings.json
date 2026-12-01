@@ -1,6 +1,6 @@
 {
   "scope": "feature 1b37ebdc-09b8-4e2e-895a-f33dee6d755a",
-  "attempts": 5,
+  "attempts": 6,
   "findings": [
     {
       "rule_id": "review/type-safety",
@@ -28,7 +28,7 @@
       "agent_role": "",
       "status": "open",
       "first_seen_attempt": 4,
-      "last_seen_attempt": 5,
+      "last_seen_attempt": 6,
       "fixed_at_attempt": null,
       "file_digest": "f90066405fc513bd37628ac3ede21dca",
       "approval_item": "",
