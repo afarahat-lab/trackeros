@@ -354,6 +354,8 @@ agents:
       - docs/DECISIONS.md
       - AGENTS.md
     goal: "Keep project context files accurate and up to date"
+    rules:
+    - 'You maintain what THIS FEATURE touched, and nothing else. Do not remove or rewrite content the feature did not touch — a whole section, or a 🔴 block — even when it reads as stale or as history. If you believe untouched content is wrong, leave it verbatim and report it as a FINDING in your summary. End-of-run validation refuses the whole run when a 🔴 block or a section that names nothing this feature changed is removed, and then nothing is applied. (Owner, 2026-12-04: on V7 a documentation pass for a slugify change deleted two 🔴 blocks about that project''s seeded stack, and the run parked.)'
     llm:
       # TR_061-followup — was `model: ~` (platform default). The TR_061
       # second run hit a moonshotai/Kimi-K2.6 timeout in context-agent's
