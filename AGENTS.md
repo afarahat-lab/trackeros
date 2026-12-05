@@ -138,22 +138,21 @@ services that already own them.
 
 Emit a `CONTEXT_GAP` signal with the specific missing information identified.
 
-## Operator notes — Git credential scopes
+## Operator notes — Git access
 
-The personal access token registered with this project drives BOTH the
-platform's clone/push and the deploy layer's CI/CD calls. Required scopes:
+The platform reaches this repository only through its **GitHub App**, never a
+personal access token. Every clone, push, pull request and CI read is made as
+the app's bot identity (`gestalt-afarahat-lab[bot]`), with a one-hour token the
+platform mints per call for this one repository. The app holds:
 
-- **GitHub PAT (classic)** — `repo` (clone, push, create PRs) +
-  `workflow` (dispatch GitHub Actions workflows). Fine-grained PATs need
-  Contents: read+write, Pull requests: read+write, Actions: read+write,
-  Workflows: read+write.
-- **GitLab Project Access Token** — `api` + `write_repository`.
-- **Azure DevOps PAT** — `Code (Read & Write)` + `Build (Read & Execute)`.
+- **Contents: read and write** — clone, fetch, push branches, merge to the
+  default branch;
+- **Pull requests: read and write** — open and find the feature's pull request;
+- **Actions: read** — CI runs, status, logs and artifacts.
 
-Without the workflow scope the deploy layer's pipeline-agent will fail with
-a `GOLDEN_PRINCIPLE_BREACH` signal and the intent will be escalated for
-human review. Re-issue the PAT with the missing scope and re-register the
-project to recover.
+**Workflows write is not granted.** A change to `.github/workflows/` is a
+human's change, and a push touching it fails by design. The `git-permissions`
+pre-flight names any permission the installation lacks before a run.
 
 ## Custom agents
 
