@@ -1,0 +1,136 @@
+{
+  "successCriteria": [
+    {
+      "description": "LeaveListPage renders each row's status as the human label of its displayed status: a reversed APPROVED row shows 'Cancelled' and not 'Approved'; a non-reversed REJECTED row shows 'Rejected'; an in-place CANCELLED row shows 'Cancelled' — verified by the updated colocated Vitest suite.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "ApprovalsPage renders both row kinds through the same mapping: a reversed pending queue row shows 'Cancelled' and not 'SUBMITTED'; the decided rows (post approve / post reject) show 'Approved' / 'Rejected' per the decide response's stored status.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "Neither page spells a status label inline: both obtain every rendered status label exclusively via the label accessor exported from the web leave module's public entry point, composed over the existing display projection (displayLeaveStatus applied first, its result labelled); the reversal projection is not re-implemented inside either page.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "No behavioural regression in either page: loading, error (role=\"alert\") and empty states, row links, the decide flow (approve/reject service calls, row replacement without re-fetch, action buttons removed after decision), employee-name rendering with id fallback, and UTC date formatting all behave exactly as before — every pre-existing test assertion not concerned with status text still passes unchanged.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The web app typechecks clean (tsc --noEmit) and the full web Vitest suite passes (`vitest run` in web/), including the two updated page suites — the phase's changes compile under strict TypeScript with no `any`.",
+      "testable": true,
+      "layer": "integration"
+    }
+  ],
+  "constraints": [
+    "File scope: modifications are confined to exactly four existing files — web/src/presentation/pages/LeaveListPage.tsx, web/src/presentation/pages/LeaveListPage.test.tsx, web/src/presentation/pages/ApprovalsPage.tsx, web/src/presentation/pages/ApprovalsPage.test.tsx. No new files.",
+    "Forbidden touches: LeaveDetailPage and its test (Phase 3); DashboardPage, RequestLeavePage, LoginPage and their tests; any file under web/src/modules/, web/src/shared/, web/src/infrastructure/, or the backend src/ — including web/src/shared/types/index.ts (LeaveStatus, LeaveRequestView, LeaveRequestListItem stay byte-identical) and the Phase 1 artifacts web/src/modules/leave/leave.display.ts and web/src/modules/leave/index.ts, which are consumed as-is.",
+    "Import boundary: labelLeaveStatus (and LeaveStatusLabelMap if a test references it) may only be imported from '../../modules/leave/index' — the module's declared public entry point — never from leave.display.ts directly (AGENTS.md Architecture rule 1: modules are entered through index.ts and nothing else).",
+    "Presentation-only: the label is render-time projection — never persisted, never sent to or received from any API, never written back into LeaveRequestView.status / LeaveRequestListItem.status, and never a ?status= filter value; the stored enum (GP-008) is untouched on the wire and in state.",
+    "Composition order is fixed: displayLeaveStatus(status, reversed) is applied FIRST and its result is what gets labelled; the reversal projection must not be re-implemented or duplicated inside either page or the label mapping. ApprovalsPage decided rows label the STORED status (reversed: false) — no surface infers reversal from dates, ids, or reversesRequestId (GP-008 wire honesty).",
+    "No new npm dependency, no new module, no new dependency edge — the label imports ride the existing web-presentation-pages → web-leave edge; no method is added to ILeaveService, IApprovalsService, or the API client, and the pages' existing auth guards are untouched.",
+    "Tests stay Vitest, colocated with the pages, and keep the existing builder/render-helper structure; the web test framework does not change (web runs Vitest per AGENTS.md; Jest is API-only).",
+    "The five label strings are fixed verbatim ('Draft', 'Submitted', 'Approved', 'Rejected', 'Cancelled') — no pluralization, casing, or locale variation; pages render the accessor's return value as-is without transforming it."
+  ],
+  "outOfScope": [
+    "LeaveDetailPage and its test — Phase 3 labels the STORED status there (no displayLeaveStatus call, since the single read carries no `reversed`).",
+    "DashboardPage, RequestLeavePage, LoginPage and their tests — untouched by this phase.",
+    "Any backend (src/) file, API endpoint, response shape, stored status, ?status= filter, route, or auth guard — the feature contract keeps the wire speaking the raw enum (GP-008).",
+    "Any file under web/src/modules/ or web/src/shared/ — including shared-types and the Phase 1 artifacts leave.display.ts / index.ts, which are consumed as-is; also no new dependency, file, module, or dependency edge."
+  ],
+  "ambiguities": [
+    {
+      "description": "Two maintained artifacts phrase the test-assertion style differently: PLAN.md says the page tests \"assert the label text\" with quoted literals (the reversed list row \"asserts 'Cancelled' and not 'Approved'\"), while the reconciled architecture's binding rule 2 says \"no page, component, or test helper spells a status label literal\". Which style must the updated page tests use?",
+      "options": [
+        "Assert the literal label strings ('Cancelled', 'Approved', 'Rejected') in the page tests — the five strings are fixed verbatim per binding rule 3, Phase 1's leave.display.test.ts already asserts the five literals, and the single-home rule governs render surfaces (no label re-derived at render time), not assertions of the contractual string. Stronger check: changing a map value forces a conscious test update.",
+        "Assert via LeaveStatusLabelMap[LeaveStatus.X] imported from the module index so no test file spells a literal — verifies page-to-map wiring only, with the map's own strings still covered by Phase 1's unit test. Satisfies a strict reading of binding rule 2 but no longer pins the verbatim strings at the page level."
+      ],
+      "impactIfWrong": "low"
+    }
+  ],
+  "entityInvariants": [
+    {
+      "entity": "LeaveStatusLabelMap / labelLeaveStatus (web-leave module)",
+      "mustExistOrExtend": true,
+      "invariant": "Already exists from Phase 1 and remains the single home: pages consume the accessor; no page defines, shadows, copies, or partially re-implements the mapping, and the map/accessor definitions are not modified by this phase."
+    },
+    {
+      "entity": "LeaveRequestListItem.status / LeaveRequestView.status (web-shared-types)",
+      "mustExistOrExtend": true,
+      "invariant": "Continues to carry the STORED LeaveStatus enum value (GP-008): the rendered label is never written back into these fields or into component state, and their types and shapes are unchanged."
+    },
+    {
+      "entity": "LeaveStatus enum (web-shared-types)",
+      "mustExistOrExtend": true,
+      "invariant": "No member is added, removed, or renamed by this phase; the labelling introduces no new status value and no new transition (GP-008 lifecycle immutability — the label is a stateless projection over the existing five values)."
+    }
+  ],
+  "interfaceConstraints": [
+    {
+      "operation": "labelLeaveStatus(displayed: LeaveStatus): string — pages call it with ONLY the displayed status (no reversed flag); pure and deterministic over the five LeaveStatus values.",
+      "authRule": "None — client-side pure function, no auth surface.",
+      "idempotent": true,
+      "errorSemantics": "Never throws: the accessor's existing raw-value drift guard (map[displayed] ?? displayed) degrades server/client enum drift to the pre-feature raw rendering instead of a render-time crash."
+    },
+    {
+      "operation": "displayLeaveStatus(status: LeaveStatus, reversed: boolean): LeaveStatus — EXISTING, unchanged; remains the only home of the reversed→CANCELLED projection; pages keep calling it and label its result.",
+      "authRule": "None — client-side pure function.",
+      "idempotent": true,
+      "errorSemantics": "Total over every LeaveStatus value and either boolean; unchanged behaviour."
+    },
+    {
+      "operation": "ILeaveService.list / IApprovalsService.getQueue / IApprovalsService.decide — signatures, return shapes and semantics unchanged; no method added to any service or the API client.",
+      "authRule": "Unchanged — the pages remain behind the existing RequireAuth/RequireApprover guards; no access-control change.",
+      "idempotent": false,
+      "errorSemantics": "Unchanged — pages keep rendering errors via role=\"alert\" with the error message verbatim; no new error path."
+    }
+  ],
+  "consistencyRequirements": [
+    {
+      "requirement": "Import surface must match Phase 1's export exactly: labelLeaveStatus (and LeaveStatusLabelMap if referenced) is imported from the web leave module's public entry point as re-exported there — never from leave.display.ts directly.",
+      "referencePath": "web/src/modules/leave/index.ts"
+    },
+    {
+      "requirement": "Label strings asserted in the updated tests must match LeaveStatusLabelMap's values verbatim ('Draft', 'Submitted', 'Approved', 'Rejected', 'Cancelled') — the same fixed strings Phase 1's leave.display.test.ts asserts.",
+      "referencePath": "web/src/modules/leave/leave.display.ts"
+    },
+    {
+      "requirement": "Test modifications must follow the two suites' established patterns — the buildListItem / buildQueueItem / buildView builders, the renderPage helpers, and the @testing-library query style — changing only the status-text assertions (same pattern applies to web/src/presentation/pages/ApprovalsPage.test.tsx).",
+      "referencePath": "web/src/presentation/pages/LeaveListPage.test.tsx"
+    },
+    {
+      "requirement": "Surface behaviour must match the reconciled architecture's binding rules for this feature: rendered status text is always labelLeaveStatus(displayLeaveStatus(status, reversed)) on reversal-aware rows, and labelLeaveStatus(displayLeaveStatus(view.status, false)) on decided rows; web-presentation-pages → web-leave remains the only edge used.",
+      "referencePath": ".gestalt/05e5aa22-f1c9-4ca1-86d5-324321da470d/architecture/reconciled.json"
+    }
+  ],
+  "integrationPoints": [
+    {
+      "target": "web/src/modules/leave/index.ts",
+      "why": "The module's declared public entry point both pages import labelLeaveStatus from; a Phase 1 artifact consumed as-is, not modified by this phase."
+    },
+    {
+      "target": "web/src/presentation/pages/LeaveListPage.test.tsx and web/src/presentation/pages/ApprovalsPage.test.tsx",
+      "why": "Colocated Vitest suites updated in the same change as their pages; run via web/package.json's `vitest run` (web tests are Vitest, not Jest)."
+    },
+    {
+      "target": "web/src/modules/approvals/index.ts",
+      "why": "ApprovalsPage continues to consume IApprovalsService / ApprovalsQueueItem from it, unchanged — the approvals module stays display-blind and is not modified."
+    }
+  ],
+  "scope": {
+    "affectedDomains": [
+      "web-presentation-pages (LeaveListPage, ApprovalsPage + their Vitest suites)",
+      "web-leave (consume-only via index.ts — Phase 1 artifact, unchanged)"
+    ],
+    "affectedLayers": [
+      "web presentation (React pages)",
+      "web unit tests (Vitest, colocated)"
+    ],
+    "isBreakingChange": false,
+    "estimatedComplexity": "small"
+  }
+}
