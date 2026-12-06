@@ -1,6 +1,6 @@
 {
   "scope": "feature 949a8881-8644-47f7-a1f9-ce0eae2dc9c7",
-  "attempts": 1,
+  "attempts": 2,
   "findings": [
     {
       "rule_id": "dependency-direction",
@@ -10,11 +10,27 @@
       "quoted_line": "import { ApiError } from '../../infrastructure/api/index';",
       "severity": "",
       "agent_role": "",
-      "status": "open",
+      "status": "fixed",
       "first_seen_attempt": 1,
       "last_seen_attempt": 1,
-      "fixed_at_attempt": null,
+      "fixed_at_attempt": 2,
       "file_digest": "f76a7fdf3ddbd49c28822551506c0fbd",
+      "approval_item": "",
+      "rejected_reason": ""
+    },
+    {
+      "rule_id": "symbol-ownership",
+      "file_path": "web/src/modules/leave/index.ts",
+      "line": 10,
+      "message": "[symbol-ownership] The web-leave module's public entry point re-exports `ApiError`, a symbol owned by web-infrastructure-api (`web/src/infrastructure/api/api-error.ts`, re-exported by `web/src/infrastructure/api/index.ts`). This is the same concept, not a distinct declaration, so the leave module now publishes a second export path for a symbol another module already owns. The rule requires importing from the owning module's public entry point rather than re-publishing it from a second module; the change is also unrelated to this phase's intent (status labels) and is not part of the phase architecture, which only sanctions re-exporting `leaveStatusLabel`.\n  Evidence: \"export { ApiError } from '../../infrastructure/api/index';\"",
+      "quoted_line": "export { ApiError } from '../../infrastructure/api/index';",
+      "severity": "",
+      "agent_role": "",
+      "status": "open",
+      "first_seen_attempt": 2,
+      "last_seen_attempt": 2,
+      "fixed_at_attempt": null,
+      "file_digest": "dfbab518070706a1d7bc8f76be7b4ee8",
       "approval_item": "",
       "rejected_reason": ""
     }
