@@ -1,0 +1,80 @@
+{
+  "dependencyMap": [
+    {
+      "source": "web-presentation-pages",
+      "target": "web-leave"
+    },
+    {
+      "source": "web-presentation-pages",
+      "target": "web-shared-types"
+    },
+    {
+      "source": "web-leave",
+      "target": "web-shared-types"
+    }
+  ],
+  "modules": [
+    {
+      "name": "web-leave",
+      "path": "web/src/modules/leave/",
+      "owns": [
+        "leave.labels.ts — LEAVE_STATUS_LABELS (a total Record<LeaveStatus, string>) and leaveStatusLabel(status): the ONE home of the label mapping, beside displayLeaveStatus",
+        "leave.labels.test.ts — unit test covering all five LeaveStatus values plus the reversed case (leaveStatusLabel(displayLeaveStatus(status, true)) === 'Cancelled')",
+        "index.ts — re-exports leaveStatusLabel alongside displayLeaveStatus (the module's public entry point; pages import only from here)",
+        "leave.display.ts — displayLeaveStatus (UNCHANGED; applied first, its result is what gets labelled)"
+      ]
+    },
+    {
+      "name": "web-presentation-pages",
+      "path": "web/src/presentation/pages/",
+      "owns": [
+        "LeaveListPage.tsx — renders leaveStatusLabel(displayLeaveStatus(request.status, request.reversed)); spells no label itself",
+        "ApprovalsPage.tsx — BOTH render sites labelled: the pending queue row (displayLeaveStatus(item.status, item.reversed)) and the decided row (displayLeaveStatus(view.status, false))",
+        "LeaveDetailPage.tsx — renders leaveStatusLabel(request.status); GET /leaves/:id carries no `reversed`, so the stored status is labelled",
+        "LeaveListPage.test.tsx, ApprovalsPage.test.tsx, LeaveDetailPage.test.tsx — existing assertions updated from the raw enum value to the label"
+      ]
+    },
+    {
+      "name": "web-shared-types",
+      "path": "web/src/shared/types/",
+      "owns": [
+        "LeaveStatus enum — UNCHANGED; the label map is keyed by it and the pages import it from here. This feature adds NO new type: the label map is a value owned by web-leave, not a cross-module value type, so nothing is promoted into this location."
+      ]
+    }
+  ],
+  "openQuestions": [
+    {
+      "question": "What should the three pages render when the API returns a `status` value that is not a member of the `LeaveStatus` enum (e.g. a status added server-side before the web enum is updated)? `LEAVE_STATUS_LABELS` is a total `Record<LeaveStatus, string>`, so an unknown runtime value indexes to `undefined` and React renders an empty status cell — silently, on all three pages.",
+      "impact": "A future server-side status would render as a blank status on the leave list, the approvals queue/decided rows and the leave detail page, with no error and no test failure. The choice must be made once, in `leaveStatusLabel`, because all three pages route through it — deciding it per page would be the BR-001 anti-pattern.",
+      "candidate_options": [
+        "Keep the closed-enum total map and accept a blank render (matches the feature's 'total over LeaveStatus' wording; the enum is the contract)",
+        "Fall back to the raw value when the key is absent (never blank, but re-introduces the raw enum the feature exists to remove)",
+        "Fall back to a single generic label such as 'Unknown' (never blank, never raw, but invents a label the feature does not list)"
+      ]
+    }
+  ],
+  "recommendedPhases": [
+    {
+      "title": "Phase 1 — The label mapping in web-leave",
+      "rationale": "Add `web/src/modules/leave/leave.labels.ts` owning `LEAVE_STATUS_LABELS` (a total `Record<LeaveStatus, string>`: DRAFT→'Draft', SUBMITTED→'Submitted', APPROVED→'Approved', REJECTED→'Rejected', CANCELLED→'Cancelled') and the pure exported `leaveStatusLabel(status)` that reads it; re-export it from `web/src/modules/leave/index.ts` beside `displayLeaveStatus`. Add `leave.labels.test.ts` asserting all five values and the reversed case (`leaveStatusLabel(displayLeaveStatus(status, true)) === 'Cancelled'` for every status). No page is touched, so this phase is independently green and is the dependency of Phase 2. `displayLeaveStatus` and `LeaveStatus` are unchanged; no new type is introduced.",
+      "estimated_files": 3
+    },
+    {
+      "title": "Phase 2 — Render the label on the three pages",
+      "rationale": "Consume the Phase 1 export in the three pages that render a status today, importing `leaveStatusLabel` from `../../modules/leave/index` (never from the file directly) and spelling no label inline: `LeaveListPage` wraps `displayLeaveStatus(request.status, request.reversed)`; `ApprovalsPage` wraps both its pending queue row (`displayLeaveStatus(item.status, item.reversed)`) and its decided row (`displayLeaveStatus(view.status, false)`); `LeaveDetailPage` labels `request.status` directly because `GET /leaves/:id` carries no `reversed`. Update each page's existing test to assert the label it now shows (including the reversed leave-list row showing 'Cancelled'). No API, no stored status, no `?status=` filter and no backend file changes.",
+      "estimated_files": 6
+    }
+  ],
+  "services": [
+    {
+      "name": "leaveStatusLabel (web-leave module-level exported function — NOT a class service, mirroring displayLeaveStatus)",
+      "path": "web/src/modules/leave/leave.labels.ts",
+      "methods": [
+        "leaveStatusLabel(status)"
+      ]
+    }
+  ],
+  "app_notes": "## Scope\n\nWeb-presentation-only feature. It adds ONE pure label mapping to the existing `web-leave` module and consumes it in the three pages that render a status today. No backend file, no API response, no stored status and no `?status=` filter changes — the filter keeps filtering on the stored enum, exactly as `docs/ARCHITECTURE.md` records.\n\n## Modules (names are the ones `module_of` derives from the path, per the doc's own rule)\n\n- **`web-leave`** (`web/src/modules/leave/`) — gains `leave.labels.ts` (the ONE home of the mapping, beside `leave.display.ts`) and `leave.labels.test.ts`, and re-exports `leaveStatusLabel` from `index.ts`. `displayLeaveStatus` is NOT modified: the feature composes it (`leaveStatusLabel(displayLeaveStatus(status, reversed))`) rather than extending it, so the doc's \"the ONE home for this rule\" statement about `displayLeaveStatus` stays true and the new rule gets its own single home.\n- **`web-presentation-pages`** (`web/src/presentation/pages/`) — `LeaveListPage`, `ApprovalsPage` (both render sites: pending queue row and decided row) and `LeaveDetailPage`, plus their three existing tests updated to assert the label.\n- **`web-shared-types`** (`web/src/shared/types/`) — UNCHANGED. `LeaveStatus` already lives here and is already imported by more than one module; the label map is a *value* (a `Record<LeaveStatus, string>` plus a function), not a cross-module value type, so the shared-value-type placement rule moves nothing into this location and no new type is introduced anywhere.\n\n## Services\n\nNo service interface changes. `ILeaveService`/`LeaveService` in `web-leave` is a thin delegation boundary over `IApiClient` and gains no method — the label mapping is a pure display helper, exactly like the module's existing exported `displayLeaveStatus`, `getAvailableLeaveActions` and `validateLeaveRequestInput`, none of which are `ILeaveService` methods. The feature's public surface is therefore the module-level exported function `leaveStatusLabel(status)`, exported through `web/src/modules/leave/index.ts`; pages import it from the module entry point only, never from the file.\n\n## Dependency direction\n\nThree edges, ALL pre-existing in the doc's union map — this feature adds no edge and no cycle:\n`web-presentation-pages -> web-leave` (the pages already import `displayLeaveStatus` from this module; the new import rides the same edge), `web-presentation-pages -> web-shared-types`, `web-leave -> web-shared-types`. Direction stays presentation -> modules -> shared. `web-approvals` is untouched: `ApprovalsPage` labels the `ApprovalsQueueItem`/`LeaveRequestView` it already receives, so the approvals module needs no change and no new edge.\n\n## Golden principles\n\nGP-001/GP-002/GP-005 are not engaged (no DB access, no state change, no new endpoint or role gate). GP-003 is not engaged (no new input). GP-006 is satisfied by the pages' existing `.catch` handling, unchanged. GP-007 is unaffected (no identifier crosses a boundary). GP-008 is respected: the stored status is never rewritten, and the detail page labelling the stored status is consistent with the doc's wire-honesty rule — a reversed original is a *different row* (`reversesRequestId` on the reversal points at the original; the original's own field is null), so `GET /leaves/:id` genuinely cannot know it was reversed, and the feature deliberately adds no lookup.\n\n## Concerns surfaced (not silently resolved)\n\n1. **Test runner divergence.** The declared stack says Jest, but `docs/ARCHITECTURE.md` records the owner's 2026-11-20 decision that the web root uses **Vitest** (`web/src/presentation/pages/ApprovalsPage.test.tsx` already uses `vi.fn()`). The new `leave.labels.test.ts` must be Vitest, matching its siblings in `web/src/modules/leave/`, not Jest.\n2. **The doc's `web-leave` boundary prose lists services only.** The \"Web frontend — login and employee leave view\" block enumerates `ILeaveService`/`LeaveService` and `IBalanceService`/`BalanceService` and does not name the module's pure exported helpers, even though `index.ts` exports them. `leaveStatusLabel` joins that existing class of exports; this is an extension of an under-described boundary, not a contradiction, but the doc's module-boundary prose is incomplete on this point.\n3. **The reversed-case acceptance depends on a binding-but-unimplemented owner ruling.** The doc records \"`GET /leaves` returns ONE row per request. Reversal rows are excluded, and the original shows that it was reversed\" as DECIDED AS A CHANGE 2026-11-25, not yet in the code. `LeaveRequestListItem.reversed` already exists, so the label mapping works either way, but the \"a reversed request on the leave list shows 'Cancelled'\" criterion is only observable once that ruling lands. This feature neither implements nor blocks it.\n4. **One open question recorded** (unknown/out-of-enum status rendering), because the decision must be made once inside `leaveStatusLabel` — all three pages route through it, so deciding it per page would be the BR-001 anti-pattern.\n\n## Phases\n\nTwo, ordered by dependency: Phase 1 adds the mapping + its unit test in `web-leave` (3 files, independently green); Phase 2 consumes it in the three pages and updates their tests (6 files). No backend phase, no migration, no schema change.",
+  "auth_contract": null,
+  "error_response_contract": null
+}
