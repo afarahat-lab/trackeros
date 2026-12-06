@@ -6,7 +6,7 @@ import type {
   IApprovalsService,
 } from '../../modules/approvals/index';
 import type { LeaveRequestView } from '../../shared/types/index';
-import { displayLeaveStatus } from '../../modules/leave/index';
+import { displayLeaveStatus, labelLeaveStatus } from '../../modules/leave/index';
 import { formatUtcDate } from '../../shared/date/index';
 
 export interface ApprovalsPageProps {
@@ -120,7 +120,7 @@ export function ApprovalsPage({
                   <td>
                     <Link to={`/leaves/${view.id}`}>View</Link>
                   </td>
-                  <td>{displayLeaveStatus(view.status, false)}</td>
+                  <td>{labelLeaveStatus(displayLeaveStatus(view.status, false))}</td>
                 </tr>
               );
             }
@@ -138,7 +138,9 @@ export function ApprovalsPage({
                   <Link to={`/leaves/${item.requestId}`}>View</Link>
                 </td>
                 <td>
-                  {displayLeaveStatus(item.status, item.reversed)}
+                  {labelLeaveStatus(
+                    displayLeaveStatus(item.status, item.reversed),
+                  )}
                   <button
                     type="button"
                     onClick={() => {
