@@ -1,0 +1,22 @@
+{
+  "scope": "feature 949a8881-8644-47f7-a1f9-ce0eae2dc9c7",
+  "attempts": 1,
+  "findings": [
+    {
+      "rule_id": "dependency-direction",
+      "file_path": "web/src/presentation/pages/LeaveDetailPage.test.tsx",
+      "line": 19,
+      "message": "[dependency-direction] Duplicate save guard — see prior item.\n  Evidence: \"import { ApiError } from '../../infrastructure/api/index';\"",
+      "quoted_line": "import { ApiError } from '../../infrastructure/api/index';",
+      "severity": "",
+      "agent_role": "",
+      "status": "open",
+      "first_seen_attempt": 1,
+      "last_seen_attempt": 1,
+      "fixed_at_attempt": null,
+      "file_digest": "f76a7fdf3ddbd49c28822551506c0fbd",
+      "approval_item": "",
+      "rejected_reason": ""
+    }
+  ]
+}
