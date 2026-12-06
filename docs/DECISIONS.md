@@ -128,3 +128,25 @@ available.**
    of the initial migration is NOT audited against the documented schema as part of this feature.
 
 The existing cancellation audit entry is unchanged in shape.
+
+## CLARIFY-009..010 — Status labels
+
+Date: 2026-12-06
+Status: Accepted (feature `949a8881`, confirmed by the platform owner)
+Context: The feature renders a leave request's status as a human-readable label instead of its raw
+enum value. Two questions were put to the owner before any phase was built.
+
+9. **No runtime fallback in the label mapping.** `leaveStatusLabel(status: LeaveStatus): string` is
+   a pure total lookup of `LEAVE_STATUS_LABELS[status]`; the type-level totality of
+   `Record<LeaveStatus, string>` is the WHOLE mechanism. No `??` default, no `default:` branch, no
+   try/catch, no "display the stored value unchanged" branch, and the parameter type is not widened
+   to `string`. A missing label is a compile error, not a runtime branch. The owner's "display the
+   STORED status value unchanged for any status outside the five" is the DISPLAY-level answer (a
+   page never renders a blank cell and never crashes), not a licence for a fallback branch inside
+   the mapping.
+
+10. **Vitest governs the web root; Jest governs the API.** `HARNESS.json`'s
+    `stack.testFramework: "Jest"` is stale for `web/`: `web/package.json` installs only Vitest and
+    every existing web test imports from `'vitest'`. The new `leave.labels.test.ts` is a Vitest
+    test, matching its siblings in `web/src/modules/leave/`, and no test-runner dependency or
+    config is added or changed.

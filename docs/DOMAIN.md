@@ -76,6 +76,41 @@ Represents a leave record managed by the `leave` module, including leave request
 | limit | number | false |
 | offset | number | false |
 
+### LeaveStatusLabel
+
+One entry of the canonical leave-status label mapping: a `LeaveStatus` value paired with its human-readable label. A pure value object — no id, no persistence, no wire representation, never mutated. Because the mapping is total over `LeaveStatus`, exactly five entries exist and no sixth is possible without a new `LeaveStatus` value.
+
+| Field | Type | Required |
+|-------|------|----------|
+| status | LeaveStatus | true |
+| label | string | true |
+
+### LeaveStatusLabelMap
+
+The ONE canonical home of the leave-status labels, in the web leave module (`web/src/modules/leave/leave.labels.ts`), beside `displayLeaveStatus`. Static, immutable and total over `LeaveStatus`: no default, no fallback, no partial state, no reversal awareness. Totality is a type-level invariant (`Record<LeaveStatus, string>`), so a missing entry is a compile error rather than a runtime fallback, and adding a sixth `LeaveStatus` value without a label fails the build. It is a pure function of one `LeaveStatus`; it is never persisted, never sent over the wire and never mutated.
+
+| Field | Type | Required |
+|-------|------|----------|
+| LEAVE_STATUS_LABELS | Record<LeaveStatus, string> | true |
+| leaveStatusLabel | (status: LeaveStatus) => string | true |
+
+The five labels are exactly, case-sensitively: `DRAFT` → "Draft", `SUBMITTED` → "Submitted", `APPROVED` → "Approved", `REJECTED` → "Rejected", `CANCELLED` → "Cancelled". The map labels `LeaveStatus` only — `LeaveTypeCode`, `EmployeeRole`, `EmploymentStatus` and `AuthSessionStatus` keep their raw values, and no general-purpose label registry is introduced. `LEAVE_STATUS_LABELS` is exported from `leave.labels.ts`, but only the accessor `leaveStatusLabel` is re-exported from the module's `index.ts`, so the accessor is the only label path across the module boundary.
+
+### LeaveStatusDisplay
+
+The labelled status of one leave request row as rendered: the composition of the existing reversal projection and the label mapping, in that fixed order — `leaveStatusLabel(displayLeaveStatus(storedStatus, reversed))`. The label mapping itself is reversal-blind; the reversal projection is applied FIRST and its result is what gets labelled. Derived per render, never stored, never mutated, never a wire type; expressed as the composition of the two pure functions rather than as a declared interface.
+
+| Field | Type | Required |
+|-------|------|----------|
+| storedStatus | LeaveStatus | true |
+| reversed | boolean | true |
+| displayedStatus | LeaveStatus | true |
+| label | string | true |
+
+Two display paths: reversal-aware (leave list rows and approvals queue rows, where `reversed` is available) and reversal-blind (the leave detail page and approvals decided rows, where it is not — `GET /leaves/:id` carries no `reversed`, and `LeaveRequestView` carries none either). No surface may invent reversal information it does not have, so a reversed request shows "Cancelled" in the leave list and "Approved" on its detail page; this divergence is accepted and must not be closed by adding reversal data to `GET /leaves/:id`, by inferring the pairing from matching dates or `employeeId` (GP-008 rule 7), or by making the mapping reversal-aware. The stored `status` on `LeaveRequestView` / `LeaveRequestListItem` / `ApprovalsQueueItem` stays the raw enum: a label is never written back into a view, never sent to the API and never used as a request parameter, and `?status=` keeps filtering on the stored enum. A label is never an input to behaviour — action availability (`getAvailableLeaveActions`) and approvals queue membership keep consuming the raw `LeaveStatus`.
+
+**Delivery note** — `LeaveStatusDisplay` is a conceptual entity, not a declared type: it is the composition of the two pure functions, and no interface is introduced. The label mapping (`leave.labels.ts`) is delivered by Phase 1; the composition lands on the leave list and the approvals page (both render sites) in Phase 2, and on the leave detail page in Phase 3.
+
 ## balance
 
 Represents leave balance data managed by the `balance` module, including tracked entitlement, accrual, and remaining leave amounts.
