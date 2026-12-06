@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { LogoutButton } from '../components/LogoutButton';
 import type { ILeaveService } from '../../modules/leave/index';
-import { getAvailableLeaveActions } from '../../modules/leave/index';
+import { getAvailableLeaveActions, labelLeaveStatus } from '../../modules/leave/index';
 import type { IEmployeeService } from '../../modules/employee/index';
 import type {
   EmployeeProfile,
@@ -101,7 +101,7 @@ export function LeaveDetailPage({
       <LogoutButton />
       <h1>Leave Request</h1>
       <p>Type: {request.leaveTypeCode}</p>
-      <p>Status: {request.status}</p>
+      <p>Status: {labelLeaveStatus(request.status)}</p>
       <p>Requested days: {request.requestedDays}</p>
       <p>
         Dates: {formatUtcDate(request.startDate)} to{' '}
