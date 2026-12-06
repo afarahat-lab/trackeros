@@ -1,0 +1,101 @@
+{
+  "dependencyMap": [
+    {
+      "source": "web-presentation-pages",
+      "target": "web-leave"
+    },
+    {
+      "source": "web-presentation-pages",
+      "target": "web-shared-types"
+    },
+    {
+      "source": "web-presentation-pages",
+      "target": "web-approvals"
+    },
+    {
+      "source": "web-approvals",
+      "target": "web-leave"
+    },
+    {
+      "source": "web-approvals",
+      "target": "web-shared-types"
+    },
+    {
+      "source": "web-leave",
+      "target": "web-shared-types"
+    }
+  ],
+  "modules": [
+    {
+      "name": "web-shared-types",
+      "path": "web/src/shared/types/",
+      "owns": [
+        "LeaveStatus enum (DRAFT | SUBMITTED | APPROVED | REJECTED | CANCELLED) — the pure status enum consumed by web-leave, web-approvals and web-presentation-pages, already correctly placed here",
+        "LeaveRequestView (carries stored status + reversesRequestId)",
+        "LeaveRequestListItem (extends LeaveRequestView with employeeName, reversed, reversedAt)",
+        "EmployeeRole, LeaveTypeCode, EmploymentStatus, AuthSessionStatus, EmployeeProfile, LeaveBalanceView, LoginResponse, CreateLeaveRequestInput"
+      ]
+    },
+    {
+      "name": "web-leave",
+      "path": "web/src/modules/leave/",
+      "owns": [
+        "leave.display.ts — the ONE home for the status display rules: existing displayLeaveStatus(status, reversed) plus the NEW leaveStatusLabel(status) mapping (DRAFT→Draft, SUBMITTED→Submitted, APPROVED→Approved, REJECTED→Rejected, CANCELLED→Cancelled), total over LeaveStatus, both re-exported through index.ts",
+        "leave.actions.ts — canApproveLeave, getAvailableLeaveActions",
+        "leave.validation.ts — validateLeaveRequestInput",
+        "ILeaveService/LeaveService, IBalanceService/BalanceService",
+        "index.ts — the module's declared public entry point"
+      ]
+    },
+    {
+      "name": "web-approvals",
+      "path": "web/src/modules/approvals/",
+      "owns": [
+        "IApprovalsService/ApprovalsService (getQueue, decide)",
+        "ApprovalsQueueItem read-model type",
+        "index.ts public entry point"
+      ]
+    },
+    {
+      "name": "web-presentation-pages",
+      "path": "web/src/presentation/pages/",
+      "owns": [
+        "LeaveListPage (+ test) — renders each list row's status as leaveStatusLabel(displayLeaveStatus(status, reversed)); a reversed row shows \"Cancelled\"",
+        "ApprovalsPage (+ test) — labels both its queue rows and its decided rows through the same mapping",
+        "LeaveDetailPage (+ test) — labels the STORED status (GET /leaves/:id carries no `reversed` and stays unchanged)",
+        "DashboardPage, RequestLeavePage, LoginPage (+ tests) — untouched by this feature"
+      ]
+    }
+  ],
+  "openQuestions": [],
+  "recommendedPhases": [
+    {
+      "title": "Phase 1 — Add the leaveStatusLabel mapping to web-leave",
+      "rationale": "Foundation phase, no consumer changes. Add leaveStatusLabel beside displayLeaveStatus in web/src/modules/leave/leave.display.ts (one Record<LeaveStatus, string>, compile-time total over the enum), re-export it from web/src/modules/leave/index.ts, and add leave.display.test.ts covering all five values plus the reversed composition (displayLeaveStatus(status, true) → CANCELLED → 'Cancelled'). Files: leave.display.ts, leave.display.test.ts (new), index.ts. The mapping is proven total before any page switches to it, so no page changes behaviour until the single home exists and is tested.",
+      "estimated_files": 3
+    },
+    {
+      "title": "Phase 2 — Label the reversal-aware surfaces: LeaveListPage and ApprovalsPage",
+      "rationale": "Depends on Phase 1. The two surfaces that already project through displayLeaveStatus: LeaveListPage wraps displayLeaveStatus(request.status, request.reversed) in leaveStatusLabel (a reversed APPROVED row now shows 'Cancelled'); ApprovalsPage labels its queue rows leaveStatusLabel(displayLeaveStatus(item.status, item.reversed)) and its decided rows leaveStatusLabel(displayLeaveStatus(view.status, false)). Both tests updated to assert the label text ('Submitted', 'Approved', 'Rejected', 'Cancelled') instead of the raw enum. Files: LeaveListPage.tsx, LeaveListPage.test.tsx, ApprovalsPage.tsx, ApprovalsPage.test.tsx. Kept separate from Phase 3 because these are the reversal-aware surfaces with the composed rule.",
+      "estimated_files": 4
+    },
+    {
+      "title": "Phase 3 — Label the detail page: LeaveDetailPage",
+      "rationale": "Depends on Phase 1 only (independent of Phase 2). LeaveDetailPage replaces the raw {request.status} render with leaveStatusLabel(request.status). It has no reversal information — GET /leaves/:id carries no `reversed` and stays unchanged per the feature contract — so it labels the STORED status; no displayLeaveStatus call here. Its test updated to assert 'Draft'/'Submitted' etc. instead of LeaveStatus.*. Files: LeaveDetailPage.tsx, LeaveDetailPage.test.tsx. This completes the done-when: all three pages render labels, the reversed list row shows 'Cancelled', and the mapping has its unit test.",
+      "estimated_files": 2
+    }
+  ],
+  "services": [
+    {
+      "name": "web-leave display surface (exported functions of leave.display.ts — this project's public surface for pure helpers, per the displayLeaveStatus precedent; no I-interface: it is stateless and has nothing to mock behind)",
+      "path": "web/src/modules/leave/leave.display.ts",
+      "methods": [
+        "leaveStatusLabel(status) — NEW, the single label mapping, total over LeaveStatus: DRAFT→'Draft', SUBMITTED→'Submitted', APPROVED→'Approved', REJECTED→'Rejected', CANCELLED→'Cancelled'; re-exported from web/src/modules/leave/index.ts",
+        "displayLeaveStatus(status, reversed) — EXISTING, unchanged; the reversed→CANCELLED projection applied FIRST, whose result is what leaveStatusLabel labels"
+      ]
+    }
+  ],
+  "app_notes": "Application slice for \"Human-readable labels for every leave status\" — a web-presentation-only change, designed entirely within the vocabulary of docs/ARCHITECTURE.md's web build (module names are path-derived with the `web-` prefix; direction is presentation → modules → infrastructure → shared).\n\nMODULES (4; the slice's boundaries, all pre-existing — the feature adds no module):\n- web-shared-types (web/src/shared/types/) — owns `LeaveStatus` and the read projections (`LeaveRequestView`, `LeaveRequestListItem` with `reversed`). Mechanical placement rule applied: `LeaveStatus` is a pure, methodless enum used by web-leave, web-approvals and web-presentation-pages, so it MUST live in the shared-types location the architecture declares for the web root — it already does; nothing moves.\n- web-leave (web/src/modules/leave/) — owns the ONE home for the display rules: `leave.display.ts`, holding the existing `displayLeaveStatus(status, reversed)` and the NEW `leaveStatusLabel(status)` (DRAFT→'Draft', SUBMITTED→'Submitted', APPROVED→'Approved', REJECTED→'Rejected', CANCELLED→'Cancelled'), total over `LeaveStatus`, both re-exported through the module's declared public entry point `index.ts`. The label map is a behavior-bearing projection rule, not a pure data shape, and the feature binds it to this exact location beside `displayLeaveStatus` — so it does NOT go to shared-types (same ratified single-home reasoning the architecture already records for `displayLeaveStatus`).\n- web-approvals (web/src/modules/approvals/) — UNCHANGED; declared because ApprovalsPage consumes `IApprovalsService`/`ApprovalsQueueItem`. The approvals module stays display-blind.\n- web-presentation-pages (web/src/presentation/pages/) — owns the three pages and their tests. Each page renders a status only through `leaveStatusLabel` and spells no label itself. A grep confirms these are exactly the production render sites of a leave status today (LeaveListPage row, ApprovalsPage queue + decided rows, LeaveDetailPage `{request.status}`).\n\nSERVICE SURFACE: The architecture declares I-services for stateful services; for pure helpers its public surface is exported functions (precedent: `displayLeaveStatus`, `getAvailableLeaveActions`, `canApproveLeave`, `validateLeaveRequestInput`). Recorded accordingly: one exported-function surface, `leave.display.ts`, with `leaveStatusLabel(status)` (new) and `displayLeaveStatus(status, reversed)` (existing, unchanged — the reversed case composes through it: label(displayLeaveStatus(status, reversed))). No method is added to `ILeaveService` or `IApprovalsService`; no API, stored status, or `?status=` filter changes. Detail page labels the STORED status because `GET /leaves/:id` carries no `reversed` and stays unchanged — consistent with GP-008 wire honesty (the list carries `reversed`; the single read does not).\n\nDEPENDENCY MAP (6 edges, all already in the architecture's map — this feature adds NO new edge, only a new import over the existing web-presentation-pages → web-leave edge): web-presentation-pages → {web-leave, web-approvals, web-shared-types}; web-approvals → {web-leave, web-shared-types}; web-leave → web-shared-types. Verified acyclic: topological order web-shared-types < web-leave < web-approvals < web-presentation-pages; nothing depends on a presentation module; all imports go through module `index.ts` entry points.\n\nOPEN QUESTIONS: none. The label set is exhaustively specified by the feature; the only derived value (the displayed status of a reversed row) is already binding via `displayLeaveStatus`, and because the mapping lives in one function consumed by all three pages, no cross-sibling divergence (BR-001) is possible. One convention stated explicitly rather than silently: for a value outside the map (server/client enum drift only — the map is compile-time total over `LeaveStatus`), `leaveStatusLabel` falls back to the raw enum value, matching the existing `actionLabels[action] ?? action` convention already in LeaveDetailPage; it never throws.\n\nCONTRACTS: authContract EMPTY — no API endpoint and no access-control change; the pages remain behind the existing RequireAuth/RequireApprover guards, untouched. errorResponseContract EMPTY — no request-handling surface is added or changed; pages keep their existing error rendering (`role=\"alert\"` with the ApiError message verbatim).\n\nPHASES (dependency-ordered; each fits Aider's context window): 1) add `leaveStatusLabel` beside `displayLeaveStatus` + index export + unit test covering all five values and the reversed composition (3 files); 2) label the reversal-aware surfaces LeaveListPage and ApprovalsPage, tests assert labels incl. reversed row → 'Cancelled' (4 files); 3) label LeaveDetailPage from the stored status, test asserts labels (2 files). Phases 2 and 3 depend only on Phase 1 and are independent of each other.",
+  "auth_contract": "",
+  "error_response_contract": ""
+}
