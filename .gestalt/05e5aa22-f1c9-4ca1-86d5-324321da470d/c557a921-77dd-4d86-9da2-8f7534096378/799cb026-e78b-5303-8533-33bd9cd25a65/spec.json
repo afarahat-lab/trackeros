@@ -1,0 +1,107 @@
+{
+  "successCriteria": [
+    {
+      "description": "LeaveDetailPage renders the status line through the shared label accessor: a request with stored status DRAFT renders 'Status: Draft' and one with SUBMITTED renders 'Status: Submitted' — including immediately after a successful submit action without reload (the post-submit assertion moves from 'Status: SUBMITTED' to 'Status: Submitted'). No raw enum token (DRAFT/SUBMITTED/APPROVED/REJECTED/CANCELLED) is ever rendered as the status text.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The page spells no status-label literal inline and makes no displayLeaveStatus call — the STORED status is labelled directly. The existing actionLabels map and its `?? action` fallback are untouched and continue to label only action buttons: every pre-existing action-button assertion in the suite still passes unchanged.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "labelLeaveStatus is imported only through the web leave module's declared public entry point (web/src/modules/leave/index.ts) — no deep import of leave.display.ts, no new module, no new dependency edge beyond the existing web-presentation-pages → web-leave edge.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The change is confined to the two files (the page and its colocated test): web typecheck (tsc --noEmit) and the web Vitest suite pass; LeaveListPage, ApprovalsPage, DashboardPage, RequestLeavePage, LoginPage, every web/src/modules/** and web/src/shared/** file, and the API client are byte-for-byte unmodified.",
+      "testable": true,
+      "layer": "unit"
+    }
+  ],
+  "constraints": [
+    "Presentation-only projection: the label is computed at render time only — never persisted, never sent to or received from any API, never written back into LeaveRequestView.status or LeaveRequestListItem.status, and never used as a ?status= filter value (filters speak the raw stored enum, GP-008).",
+    "LeaveDetailPage labels the STORED status directly: no displayLeaveStatus call and no reversal inference from dates, ids, or reversesRequestId — GET /leaves/:id carries no `reversed` and stays unchanged per the feature contract (GP-008 wire honesty).",
+    "The existing actionLabels map and its `?? action` fallback in LeaveDetailPage.tsx must be left untouched — they label action buttons, not statuses; no status label literal may be spelled inline anywhere in the page or its test.",
+    "Scope is exactly two modified files — web/src/presentation/pages/LeaveDetailPage.tsx and web/src/presentation/pages/LeaveDetailPage.test.tsx. No backend, API, service, repository, shared-types, or module-internal file changes; no new dependency, no new module, no new dependency edge. LeaveListPage and ApprovalsPage belong to Phase 2; DashboardPage, RequestLeavePage and LoginPage are untouched.",
+    "Tests remain colocated Vitest + Testing Library under web/src/presentation/pages/, matching the existing suite's conventions (web runs Vitest per the recorded owner decision; Jest is API-only). Zero persistence/transaction involvement — no repository, unit-of-work, or data-access change; this is a render-only frontend phase."
+  ],
+  "outOfScope": [
+    "LeaveListPage and ApprovalsPage labelling and their tests — Phase 2 delivers the reversal-aware surfaces; this phase must not touch them.",
+    "Any backend, API, service, repository, or shared-types change — including adding a `reversed` field to the GET /leaves/:id response, altering the ?status= filter, or persisting/transmitting labels anywhere.",
+    "DashboardPage, RequestLeavePage, LoginPage and their tests; and any change to the actionLabels map's behavior or the action-button labels on LeaveDetailPage."
+  ],
+  "ambiguities": [],
+  "entityInvariants": [
+    {
+      "entity": "LeaveRequestView (web/src/shared/types)",
+      "mustExistOrExtend": true,
+      "invariant": "Its `status` field continues to carry the raw stored LeaveStatus enum value end-to-end (API response → service → component state); the human-readable label never replaces or mutates it in the view type, in component state after an action (submit/cancel/approve/reject), or in any write-back. The label exists only at the render boundary."
+    },
+    {
+      "entity": "LeaveStatus (web/src/shared/types)",
+      "mustExistOrExtend": true,
+      "invariant": "The enum is unchanged by this phase: exactly DRAFT | SUBMITTED | APPROVED | REJECTED | CANCELLED, no new values, no new transitions; GP-008 lifecycle immutability and the stored-status semantics on leave_requests are untouched."
+    },
+    {
+      "entity": "labelLeaveStatus / LeaveStatusLabelMap (web/src/modules/leave/leave.display.ts)",
+      "mustExistOrExtend": true,
+      "invariant": "Consumed exactly as exported by Phase 1: not redefined, renamed, shadowed, or duplicated in the page. The map stays total over the enum with no fallback key, and the accessor keeps its `?? displayed` raw-value drift guard so unknown enum drift degrades to raw rendering instead of throwing."
+    }
+  ],
+  "interfaceConstraints": [
+    {
+      "operation": "Render a leave status label on LeaveDetailPage via labelLeaveStatus(request.status) — the stored status, no reversal composition",
+      "authRule": "None added: the page remains behind its existing RequireAuth guard; no endpoint, role, or access-control change.",
+      "idempotent": true,
+      "errorSemantics": "The accessor is pure and never throws — unknown enum drift degrades to rendering the raw value (map[key] ?? key guard, the established actionLabels precedent) rather than failing at render time; the page's existing error rendering (role=\"alert\" with the ApiError message verbatim) is unchanged."
+    },
+    {
+      "operation": "LeaveService.getById(id) → LeaveRequestView (GET /leaves/:id read model) as consumed by LeaveDetailPage",
+      "authRule": "Unchanged — the existing role-scoped visibility of the detail read applies as-is; this phase adds no authorization logic.",
+      "idempotent": true,
+      "errorSemantics": "Unchanged — same 404 for a request the caller may not see as for one that does not exist; no new error path, no new method on ILeaveService or IApiClient, and no `reversed` field added to the response."
+    }
+  ],
+  "consistencyRequirements": [
+    {
+      "requirement": "Reuse the canonical accessor `labelLeaveStatus` re-exported from the web leave module's public entry point — do not re-implement, rename, or inline a parallel label map in the page or its test. This is the reconciled canonical name (superseding 'leaveStatusLabel') and the single home beside displayLeaveStatus.",
+      "referencePath": "web/src/modules/leave/index.ts"
+    },
+    {
+      "requirement": "Match the existing colocated test conventions when updating assertions: Vitest + Testing Library, the buildView/buildProfile/buildLeaveService/buildApiClient helpers, and the renderPage MemoryRouter harness — extend them rather than introducing a parallel test setup.",
+      "referencePath": "web/src/presentation/pages/LeaveDetailPage.test.tsx"
+    },
+    {
+      "requirement": "Keep the labelling convention consistent with the feature's other surfaces (LeaveListPage/ApprovalsPage, Phase 2): same accessor, same composition rule — the detail page is the no-reversal variant that labels the stored status directly, per the single-home rule recorded beside displayLeaveStatus. No surface may spell a label literal the map already owns.",
+      "referencePath": "web/src/modules/leave/leave.display.ts"
+    }
+  ],
+  "integrationPoints": [
+    {
+      "target": "web/src/modules/leave/index.ts (Phase 1 output — public re-export of labelLeaveStatus)",
+      "why": "The page's only permitted import path for the label accessor: modules are entered through index.ts and nothing else (AGENTS.md rule 1); a deep import of leave.display.ts would bypass the declared public entry point."
+    },
+    {
+      "target": "web/src/shared/types/index.ts (LeaveStatus enum, LeaveRequestView read model)",
+      "why": "Consumed read-only by the page and its test fixtures; owned by web-shared-types and explicitly unchanged by this feature — the phase must not modify the enum or the view type."
+    },
+    {
+      "target": "Existing web-presentation-pages → web-leave dependency edge",
+      "why": "The label import rides this pre-existing edge; the reconciled dependency map records no delta for this phase, so no new module or edge may be introduced."
+    }
+  ],
+  "scope": {
+    "affectedDomains": [
+      "web-presentation-pages (LeaveDetailPage + colocated Vitest test)",
+      "web-leave module consumption via its public entry point"
+    ],
+    "affectedLayers": [
+      "web frontend presentation (render-time status labelling only; no API, service, data-access, or persistence layer touched)"
+    ],
+    "isBreakingChange": false,
+    "estimatedComplexity": "small"
+  }
+}
