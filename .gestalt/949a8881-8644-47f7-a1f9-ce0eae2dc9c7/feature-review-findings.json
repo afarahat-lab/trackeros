@@ -1,6 +1,6 @@
 {
   "scope": "feature 949a8881-8644-47f7-a1f9-ce0eae2dc9c7",
-  "attempts": 2,
+  "attempts": 3,
   "findings": [
     {
       "rule_id": "dependency-direction",
@@ -28,7 +28,7 @@
       "agent_role": "",
       "status": "open",
       "first_seen_attempt": 2,
-      "last_seen_attempt": 2,
+      "last_seen_attempt": 3,
       "fixed_at_attempt": null,
       "file_digest": "dfbab518070706a1d7bc8f76be7b4ee8",
       "approval_item": "",
