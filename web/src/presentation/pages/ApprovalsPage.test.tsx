@@ -139,7 +139,7 @@ describe('ApprovalsPage', () => {
     expect(screen.queryByText('employee-12345678')).not.toBeInTheDocument();
   });
 
-  it('renders a reversed pending row as CANCELLED', async () => {
+  it('renders a reversed pending row as Cancelled', async () => {
     const approvalsService = buildApprovalsService({
       getQueue: vi.fn().mockResolvedValue([
         buildQueueItem({
@@ -152,8 +152,8 @@ describe('ApprovalsPage', () => {
 
     renderPage(approvalsService);
 
-    expect(await screen.findByText(LeaveStatus.CANCELLED)).toBeInTheDocument();
-    expect(screen.queryByText(LeaveStatus.SUBMITTED)).not.toBeInTheDocument();
+    expect(await screen.findByText('Cancelled')).toBeInTheDocument();
+    expect(screen.queryByText('SUBMITTED')).not.toBeInTheDocument();
   });
 
   it('renders the error state when getQueue rejects', async () => {
@@ -183,7 +183,7 @@ describe('ApprovalsPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
 
     expect(decide).toHaveBeenCalledWith('req-1', 'approve');
-    expect(await screen.findByText(LeaveStatus.APPROVED)).toBeInTheDocument();
+    expect(await screen.findByText('Approved')).toBeInTheDocument();
     // The decided row keeps the name the pending row displayed.
     expect(screen.getByText('Grace Hopper')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
@@ -208,7 +208,7 @@ describe('ApprovalsPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Reject' }));
 
     expect(decide).toHaveBeenCalledWith('req-1', 'reject');
-    expect(await screen.findByText(LeaveStatus.REJECTED)).toBeInTheDocument();
+    expect(await screen.findByText('Rejected')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
   });

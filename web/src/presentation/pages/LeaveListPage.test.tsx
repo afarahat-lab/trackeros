@@ -88,7 +88,7 @@ describe('LeaveListPage', () => {
     );
   });
 
-  it('renders CANCELLED for a reversed row', async () => {
+  it('renders the Cancelled label for a reversed row', async () => {
     const leaveService = buildLeaveService({
       list: vi.fn().mockResolvedValue([
         buildListItem({
@@ -103,11 +103,11 @@ describe('LeaveListPage', () => {
     renderPage(leaveService);
 
     const row = await screen.findByRole('listitem');
-    expect(row).toHaveTextContent(LeaveStatus.CANCELLED);
-    expect(row).not.toHaveTextContent(LeaveStatus.APPROVED);
+    expect(row).toHaveTextContent('Cancelled');
+    expect(row).not.toHaveTextContent('APPROVED');
   });
 
-  it('renders a non-reversed row with its own status unchanged', async () => {
+  it('renders a non-reversed row with its own status label', async () => {
     const leaveService = buildLeaveService({
       list: vi.fn().mockResolvedValue([
         buildListItem({
@@ -121,11 +121,11 @@ describe('LeaveListPage', () => {
     renderPage(leaveService);
 
     const row = await screen.findByRole('listitem');
-    expect(row).toHaveTextContent(LeaveStatus.REJECTED);
-    expect(row).not.toHaveTextContent(LeaveStatus.CANCELLED);
+    expect(row).toHaveTextContent('Rejected');
+    expect(row).not.toHaveTextContent('Cancelled');
   });
 
-  it('renders CANCELLED for a request cancelled in place', async () => {
+  it('renders the Cancelled label for a request cancelled in place', async () => {
     const leaveService = buildLeaveService({
       list: vi.fn().mockResolvedValue([
         buildListItem({
@@ -139,7 +139,7 @@ describe('LeaveListPage', () => {
     renderPage(leaveService);
 
     const row = await screen.findByRole('listitem');
-    expect(row).toHaveTextContent(LeaveStatus.CANCELLED);
+    expect(row).toHaveTextContent('Cancelled');
   });
 
   it('renders a reversed request exactly once', async () => {
