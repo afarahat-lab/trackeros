@@ -1,0 +1,128 @@
+{
+  "successCriteria": [
+    {
+      "description": "A new colocated Vitest suite (web/src/modules/leave/leave.display.test.ts, discovered by the web root's `vitest run` with no config change) asserts, through the canonical accessor, that each of the five LeaveStatus members renders its exact label: DRAFT→'Draft', SUBMITTED→'Submitted', APPROVED→'Approved', REJECTED→'Rejected', CANCELLED→'Cancelled'.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The reversed composition holds and is asserted in the new suite: labelLeaveStatus(displayLeaveStatus(LeaveStatus.APPROVED, true)) === 'Cancelled' — proving the new accessor composes with the existing, unchanged reversal projection.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The accessor is total and pure: for every value the LeaveStatus type admits it returns the mapped label string and never throws; its signature takes ONLY the displayed status (no reversed flag parameter).",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "Compile-time totality: the label map's declared type is Record<LeaveStatus, string> with no fallback key and no index-signature key, so under the web tsconfig (strict) deleting any of the five keys or adding an unknown key to the literal is a tsc --noEmit error.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "labelLeaveStatus and LeaveStatusLabelMap are importable from the web leave module's declared public entry point (web/src/modules/leave/index.ts), alongside the existing displayLeaveStatus export — i.e. an import from that entry point resolves both new symbols.",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "No behavioural change outside the module: displayLeaveStatus keeps its exact signature and semantics, the existing leave-module suites (including the displayLeaveStatus block in web/src/modules/leave/leave.service.test.ts) pass unmodified, and no page, service, API-shape, or shared-types file is changed by this phase's diff.",
+      "testable": true,
+      "layer": "integration"
+    }
+  ],
+  "constraints": [
+    "Render-time projection only: the label mapping must never be persisted, never cross the wire, never be written back into LeaveRequestView.status or LeaveRequestListItem.status, and never be used as a ?status= filter value — the STORED status stays the source of truth (GP-008; see the LeaveRequestListItem contract in web/src/shared/types/index.ts).",
+    "web/src/shared/types/index.ts is a read-only dependency of this phase: the LeaveStatus enum is owned by web-shared-types and must be consumed as-is, never re-declared, shadowed, or modified (reconciled dependency map: web-leave → web-shared-types).",
+    "The map itself carries NO fallback key and NO index-signature key — totality is compile-enforced on the Record. The `?? displayed` raw-value drift guard lives only in the accessor, mirroring the established `actionLabels[action] ?? action` precedent in web/src/presentation/pages/LeaveDetailPage.tsx; it is unreachable for any typed value and must not throw.",
+    "File footprint is exactly three: web/src/modules/leave/leave.display.ts (modified), web/src/modules/leave/index.ts (modified), web/src/modules/leave/leave.display.test.ts (new). No page, service, API-response, stored-status, or ?status= filter change in this phase.",
+    "Tests are Vitest, colocated like web/src/modules/leave/leave.actions.test.ts and run by the web root's existing `vitest run` script — Jest is the API root's runner only (AGENTS.md 'Tests: Vitest for the React/Vite web frontend; Jest for the Fastify API'), despite HARNESS.json's top-level stack.testFramework naming Jest.",
+    "displayLeaveStatus(status, reversed) keeps its exact signature, semantics, and documentation contract; the new accessor composes with it and never replaces or re-wraps it. This is a pure client-side display module: no transaction, repository, service, endpoint, or API surface is created or touched (AGENTS.md rule 5 is not triggered)."
+  ],
+  "outOfScope": [
+    "Any page change: LeaveListPage, ApprovalsPage and LeaveDetailPage keep rendering raw statuses this phase — switching them to labelLeaveStatus is Phases 2 and 3.",
+    "Any backend, service, API-response-shape, stored-status, or ?status= filter change; persisting or transmitting the label anywhere; writing the label back into LeaveRequestView / LeaveRequestListItem.",
+    "Moving or rewriting the existing displayLeaveStatus tests in web/src/modules/leave/leave.service.test.ts — they stay exactly where they are; this phase only adds the new colocated leave.display.test.ts.",
+    "Testing the unreachable drift-guard fallback (map[key] ?? key with a cast out-of-enum value) — the phase commits to covering the five labels plus the reversed composition only; the guard is unreachable for typed input and its test is not required here.",
+    "LeaveDetailPage's actionLabels map — it labels action buttons, not statuses, and stays untouched (Phase 3 explicitly leaves it alone too)."
+  ],
+  "ambiguities": [],
+  "entityInvariants": [
+    {
+      "entity": "LeaveStatusLabelMap",
+      "mustExistOrExtend": true,
+      "invariant": "Total over the LeaveStatus enum: exactly the five members DRAFT, SUBMITTED, APPROVED, REJECTED, CANCELLED, each mapped to its fixed label ('Draft', 'Submitted', 'Approved', 'Rejected', 'Cancelled') — no missing key, no extra key, no fallback/index-signature key; a violation of totality is a compile error, not a runtime fallback. The map is a constant, immutable at runtime, and lives beside displayLeaveStatus as the ONE home for status display rules."
+    },
+    {
+      "entity": "labelLeaveStatus",
+      "mustExistOrExtend": true,
+      "invariant": "Pure, side-effect-free function of the displayed status ALONE (no reversed flag — reversal composition is displayLeaveStatus's job). Returns the mapped label for every value the type system admits; the `?? displayed` branch exists solely so server/client enum drift degrades to the pre-feature raw rendering instead of throwing. Never mutates, never persists, never touches I/O."
+    }
+  ],
+  "interfaceConstraints": [
+    {
+      "operation": "labelLeaveStatus(displayed: LeaveStatus): string — the canonical status-label accessor, exported from the web leave module's public entry point (web/src/modules/leave/index.ts), which is the only path pages may import it from.",
+      "authRule": "None — pure client-side projection; no auth, no I/O, no endpoint.",
+      "idempotent": true,
+      "errorSemantics": "Never throws for any LeaveStatus-typed input; an out-of-enum value (server/client drift) falls back to the raw value rather than throwing."
+    },
+    {
+      "operation": "displayLeaveStatus(status: LeaveStatus, reversed: boolean): LeaveStatus — the EXISTING reversal projection; unchanged signature, semantics, and export in this phase.",
+      "authRule": "None — pure client-side projection; no auth, no I/O.",
+      "idempotent": true,
+      "errorSemantics": "Total over every LeaveStatus value and either boolean; cannot throw."
+    }
+  ],
+  "consistencyRequirements": [
+    {
+      "requirement": "The map's key type must be the existing LeaveStatus enum imported from web/src/shared/types/index.ts — reuse it, do not re-declare, duplicate, or shadow it anywhere in the new code.",
+      "referencePath": "web/src/shared/types/index.ts"
+    },
+    {
+      "requirement": "The new map and accessor must be added in the same file as the existing displayLeaveStatus projection — the module's ONE home for status display rules — preserving that file's existing export and its documented contract (pure projection, read-only reversal data, never written back).",
+      "referencePath": "web/src/modules/leave/leave.display.ts"
+    },
+    {
+      "requirement": "The new symbols must be re-exported beside the existing `export { displayLeaveStatus } from './leave.display'` line, matching the module's established re-export pattern; index.ts remains the module's declared public entry point and the only import path for pages (AGENTS.md architecture rule 1).",
+      "referencePath": "web/src/modules/leave/index.ts"
+    },
+    {
+      "requirement": "The new test file must follow the colocated Vitest conventions of the sibling suite: imports from 'vitest' (describe/it/expect), direct imports of the functions under test from the sibling module file, and plain synchronous assertions — no new test config, no new devDependency.",
+      "referencePath": "web/src/modules/leave/leave.actions.test.ts"
+    },
+    {
+      "requirement": "The accessor's drift-guard idiom must match the codebase's established `map[key] ?? key` raw-value fallback (`actionLabels[action] ?? action` in LeaveDetailPage.tsx) — same shape, same intent: drift degrades to raw rendering, never an exception.",
+      "referencePath": "web/src/presentation/pages/LeaveDetailPage.tsx"
+    },
+    {
+      "requirement": "The entity shape is fixed by the reconciled architecture and must be matched exactly: entity name LeaveStatusLabelMap, accessor name labelLeaveStatus (reconciled canonical — supersedes any 'leaveStatusLabel' variant), accessor takes only the displayed status (no reversed flag), map total over LeaveStatus with no fallback key, one home in web-leave's leave.display.ts re-exported through index.ts.",
+      "referencePath": ".gestalt/05e5aa22-f1c9-4ca1-86d5-324321da470d/architecture/reconciled.json"
+    }
+  ],
+  "integrationPoints": [
+    {
+      "target": "web/src/modules/leave/index.ts — the web leave module's declared public entry point",
+      "why": "Phases 2 and 3 (LeaveListPage, ApprovalsPage, LeaveDetailPage) will import labelLeaveStatus from here and nowhere else; this phase must expose the new symbols there without altering any existing export."
+    },
+    {
+      "target": "web/src/shared/types/index.ts — the LeaveStatus enum (web-shared-types module)",
+      "why": "The map's key type and the accessor's parameter type come from this existing enum; the phase consumes it read-only and must not modify it."
+    },
+    {
+      "target": "web root Vitest runner (web/package.json `test: vitest run`)",
+      "why": "The new colocated leave.display.test.ts must be picked up by the existing web test run with zero configuration or dependency changes."
+    }
+  ],
+  "scope": {
+    "affectedDomains": [
+      "web-leave module (web/src/modules/leave) — display rules",
+      "web client status rendering (foundation for web-presentation-pages Phases 2–3)"
+    ],
+    "affectedLayers": [
+      "web module layer (leave.display.ts display helpers + index.ts public entry point)",
+      "web unit tests (colocated Vitest suite)"
+    ],
+    "isBreakingChange": false,
+    "estimatedComplexity": "small"
+  }
+}
