@@ -1,0 +1,182 @@
+{
+  "successCriteria": [
+    {
+      "description": "`web/src/modules/leave/leave.labels.ts` exists and exports exactly two symbols — `LEAVE_STATUS_LABELS` and `leaveStatusLabel` — and nothing else.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "`LEAVE_STATUS_LABELS` is declared as `Record<LeaveStatus, string>` with exactly five entries keyed by the enum members (`[LeaveStatus.DRAFT]: 'Draft'`, `[LeaveStatus.SUBMITTED]: 'Submitted'`, `[LeaveStatus.APPROVED]: 'Approved'`, `[LeaveStatus.REJECTED]: 'Rejected'`, `[LeaveStatus.CANCELLED]: 'Cancelled'`) — no string-literal keys, no sixth entry.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "`leaveStatusLabel(status: LeaveStatus): string` returns the mapped label for each of the five `LeaveStatus` values, and its body is a total lookup of `LEAVE_STATUS_LABELS[status]` with no fallback branch, no `??` default, no `default:` case, no try/catch and no \"return the stored value unchanged\" path.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "`web/src/modules/leave/index.ts` re-exports `leaveStatusLabel` alongside the existing `displayLeaveStatus`, and every pre-existing export of that file is still present and unchanged in name.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "`web/src/modules/leave/leave.labels.test.ts` is a Vitest test (imports `describe`, `expect`, `it` from `'vitest'`) that asserts all five status→label pairs, asserts `leaveStatusLabel(displayLeaveStatus(status, true)) === 'Cancelled'` for EVERY `LeaveStatus` value, and asserts `leaveStatusLabel(displayLeaveStatus(status, false))` equals that status's own label for every value.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "`cd web && npx vitest run` passes with the new test file included and no pre-existing web test broken.",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "`cd web && npx tsc --noEmit` passes, and the totality is enforced at the type level: removing one entry from `LEAVE_STATUS_LABELS` (or adding a sixth `LeaveStatus` member with no label) makes the typecheck fail rather than producing a runtime fallback.",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "The change set touches only the three files under `web/src/modules/leave/` (`leave.labels.ts` created, `leave.labels.test.ts` created, `index.ts` modified); `web/src/modules/leave/leave.display.ts` is byte-identical, and no file under `web/src/presentation/`, `web/src/shared/`, or `src/` is created or modified.",
+      "testable": true,
+      "layer": "integration"
+    }
+  ],
+  "constraints": [
+    "Scope is exactly three files, all under `web/src/modules/leave/`: CREATE `leave.labels.ts`, CREATE `leave.labels.test.ts`, MODIFY `index.ts`. No file outside that directory may be created or modified.",
+    "`web/src/modules/leave/leave.display.ts` is UNCHANGED — it is applied FIRST and its result is what gets labelled. No page, no test under `web/src/presentation/`, and no backend file under `src/` is touched.",
+    "No new type, interface, DTO or enum is introduced, and nothing is promoted into `web/src/shared/types/`. The label map is a value owned by the `web-leave` module, not a cross-module value type.",
+    "`LeaveStatus` is imported from the exact path the existing sibling uses — `import { LeaveStatus } from '../../shared/types/index';` — the same import line as `web/src/modules/leave/leave.display.ts`. The enum itself is not modified.",
+    "BINDING (owner ruling 2026-12-06 Q1, as reconciled by the chief architect): the totality of `Record<LeaveStatus, string>` is the WHOLE mechanism. No runtime fallback, no `??` default, no `default:` branch, no try/catch, no \"display the stored value unchanged\" branch, and the parameter type is NOT widened to `string`. A missing label is a compile error, not a runtime branch.",
+    "BINDING (owner ruling 2026-12-06 Q2): Vitest governs the web root; Jest governs the API. HARNESS.json's `stack.testFramework: \"Jest\"` is stale for `web/`. The new test file must be a Vitest test and must not add or change any test-runner dependency or config.",
+    "The label mapping is a pure, client-side value module: no I/O, no persistence, no wire representation, no mutation, no reversal awareness, no `reversed` parameter, no audit record, no RBAC check, no transaction. GP-001/GP-002/GP-005 and the IUnitOfWork/`withTransaction` contract do not apply to this phase (no state change, no database access, no endpoint).",
+    "Strict TypeScript applies (`web/tsconfig.json`: `strict`, `noImplicitAny`, `strictNullChecks`, `noUnusedLocals`, `noUnusedParameters`), and HARNESS.json rule `no-any` forbids `any` — use precise types, not `any` or casts that defeat the totality check.",
+    "No new dependency is added to `web/package.json`; every import must resolve to a file in this repository or a dependency already declared there."
+  ],
+  "outOfScope": [
+    "Any page or presentation test — `web/src/presentation/pages/LeaveListPage.tsx`, `ApprovalsPage.tsx`, `LeaveDetailPage.tsx` and their tests are Phases 2 and 3.",
+    "Any change to `web/src/modules/leave/leave.display.ts` (the reversal projection) or to `web/src/shared/types/index.ts` (the `LeaveStatus` enum).",
+    "Any backend file under `src/`, any API response shape, any stored status value, and the `?status=` filter behaviour.",
+    "Any new type, interface, DTO or enum, and any promotion of the label map into `web/src/shared/types/`.",
+    "A runtime fallback for a status value outside the five (blank cell, crash, or \"display the stored value unchanged\" branch) — the type-level totality is the whole mechanism.",
+    "Reversal awareness inside the label mapping (a `reversed` parameter, a `displayLeaveStatus` call, or a `'Cancelled'` literal in the mapping) — reversal stays in `leave.display.ts` and is composed by the caller.",
+    "Adding or changing dependencies, test-runner configuration, or `web/package.json`; and editing `docs/ARCHITECTURE.md` (the phase is code-only and confined to `web/src/modules/leave/`)."
+  ],
+  "ambiguities": [
+    {
+      "description": "Owner ruling Q1 (2026-12-06) as recorded in reconciled.json reads \"display the STORED status value unchanged for any status outside the five\", which taken literally implies a runtime fallback branch inside `leaveStatusLabel`; PLAN.md Phase 1 forbids exactly that. Resolved by consulting the chief-architect-agent: the reconciled architecture governs and the answer is NO runtime fallback — the type-level totality of `Record<LeaveStatus, string>` is the whole mechanism, and Q1's first clause is the display-level answer (never a blank cell, never a crash), not a licence for a fallback branch.",
+      "options": [
+        "No runtime fallback: pure total lookup, missing label is a compile error (chief architect's ruling — governs)",
+        "Runtime fallback that renders an out-of-contract status value unchanged (would require widening the parameter to `string` and is rejected)"
+      ],
+      "impactIfWrong": "medium"
+    },
+    {
+      "description": "`docs/ARCHITECTURE.md`'s \"Web leave workflow\" module-boundary list does not yet name the label mapping (the reconciled architecture's `architecture_md_update` is empty), while reconciled.json records `leave.labels.ts` / `leaveStatusLabel` as owned by `web-leave`. The phase's own constraint (no file outside `web/src/modules/leave/`) settles it for this phase: the doc is not edited here, and the omission is a documentation gap to be closed by the architecture owner, not a divergence in the code.",
+      "options": [
+        "Leave docs/ARCHITECTURE.md untouched in this phase; the architecture owner records the label mapping later",
+        "Update docs/ARCHITECTURE.md in this phase (contradicts the phase's file-scope constraint)"
+      ],
+      "impactIfWrong": "low"
+    }
+  ],
+  "entityInvariants": [
+    {
+      "entity": "LeaveStatusLabelMap (the label mapping owned by web-leave)",
+      "mustExistOrExtend": true,
+      "invariant": "Static, immutable and TOTAL over `LeaveStatus`: exactly five entries, one per enum member, and no sixth is possible without a new `LeaveStatus` value. No lifecycle states, no partial state, no default/fallback entry, no reversal awareness. Never persisted, never sent over the wire, never mutated at runtime. Totality is a type-level invariant, so a missing entry is a compile error."
+    },
+    {
+      "entity": "LeaveStatusLabel (one entry of the mapping)",
+      "mustExistOrExtend": true,
+      "invariant": "A pure value object pairing exactly one `LeaveStatus` value with exactly one human-readable label ('Draft' | 'Submitted' | 'Approved' | 'Rejected' | 'Cancelled'). No id, no persistence, no wire representation, never mutated, no lifecycle states."
+    },
+    {
+      "entity": "LeaveStatus (web/src/shared/types/index.ts)",
+      "mustExistOrExtend": true,
+      "invariant": "UNCHANGED by this phase: the five members DRAFT | SUBMITTED | APPROVED | REJECTED | CANCELLED stay exactly as they are. The map is keyed by this enum, so adding a sixth member without a label must fail the build rather than degrade at runtime."
+    },
+    {
+      "entity": "LeaveStatusDisplay (the labelled status of a row, as composed by callers)",
+      "mustExistOrExtend": true,
+      "invariant": "The composition order is fixed: the reversal projection (`displayLeaveStatus`) is applied FIRST and the label mapping SECOND. The label mapping itself is reversal-blind — it takes one `LeaveStatus` and knows nothing about `reversed`. The result is derived per render, never stored, never written back to the row's stored status (GP-008), and never a wire type."
+    }
+  ],
+  "interfaceConstraints": [
+    {
+      "operation": "`leaveStatusLabel(status: LeaveStatus): string` — the total lookup and the ONLY way any surface obtains a label",
+      "authRule": "None — a pure client-side function with no identity, role or ownership input.",
+      "idempotent": true,
+      "errorSemantics": "Total over `LeaveStatus`: it never throws and has no error path. An out-of-contract value is a TYPE error at the call site, not a runtime branch — no fallback, no `??`, no `default:`, no try/catch, no \"return the stored value unchanged\". No I/O, no mutation, no persistence, no wire representation, no `reversed` parameter."
+    },
+    {
+      "operation": "`LEAVE_STATUS_LABELS: Record<LeaveStatus, string>` — the exported constant map",
+      "authRule": "None.",
+      "idempotent": true,
+      "errorSemantics": "Declared as a total `Record<LeaveStatus, string>` with exactly five entries keyed by the enum members; it is a constant and is never mutated. Omitting an entry is a compile error, not a runtime `undefined`."
+    },
+    {
+      "operation": "`web/src/modules/leave/index.ts` — the module's public entry point re-export of `leaveStatusLabel`",
+      "authRule": "None.",
+      "idempotent": true,
+      "errorSemantics": "Additive only: `leaveStatusLabel` is re-exported beside the existing `displayLeaveStatus`; no existing export is removed, renamed or re-shaped. Consumers (Phases 2 and 3) import from this entry point, never from `leave.labels.ts` directly."
+    }
+  ],
+  "consistencyRequirements": [
+    {
+      "requirement": "Match the existing sibling's import line and pure-function/one-home documentation style: `import { LeaveStatus } from '../../shared/types/index';`, a single exported pure function, and a doc comment stating that this is the ONE home of the rule. Do not redeclare `LeaveStatus` or any other type.",
+      "referencePath": "web/src/modules/leave/leave.display.ts"
+    },
+    {
+      "requirement": "Match the sibling test file's shape exactly: `import { describe, expect, it } from 'vitest';`, `describe`/`it` blocks with `expect(...).toBe(...)`, and the same relative-import style for the module under test.",
+      "referencePath": "web/src/modules/leave/leave.actions.test.ts"
+    },
+    {
+      "requirement": "Extend the module's public entry point in the existing style — named re-exports only, no default export, no wildcard re-export — adding `leaveStatusLabel` beside the existing `displayLeaveStatus` line without disturbing any other export.",
+      "referencePath": "web/src/modules/leave/index.ts"
+    },
+    {
+      "requirement": "Reuse the existing `LeaveStatus` enum as the key type of the map and the parameter type of the accessor; do not introduce a parallel status type, a string union, or a re-declaration.",
+      "referencePath": "web/src/shared/types/index.ts"
+    },
+    {
+      "requirement": "Stay inside the module boundary the architecture records for the web leave module (`web/src/modules/leave/`, entered only through its `index.ts`) and add the label mapping to that module rather than to `web/src/shared/types/` or any presentation directory.",
+      "referencePath": "docs/ARCHITECTURE.md"
+    },
+    {
+      "requirement": "Match the reconciled ownership: `web-leave` owns `leave.labels.ts` (`LEAVE_STATUS_LABELS` + `leaveStatusLabel`), `leave.labels.test.ts`, and the `index.ts` re-export; `web-shared-types` owns the unchanged `LeaveStatus` enum and gains nothing.",
+      "referencePath": ".gestalt/949a8881-8644-47f7-a1f9-ce0eae2dc9c7/architecture/reconciled.json"
+    }
+  ],
+  "integrationPoints": [
+    {
+      "target": "web/src/modules/leave/index.ts",
+      "why": "The module's public entry point and the ONLY import path Phases 2 and 3 may use for `leaveStatusLabel`; the re-export added here is the contract those phases consume."
+    },
+    {
+      "target": "web/src/modules/leave/leave.display.ts",
+      "why": "The reversal projection applied FIRST; the label mapping is composed on top of its result and must not duplicate or absorb its reversal rule. The test file imports `displayLeaveStatus` from here to assert the reversed case."
+    },
+    {
+      "target": "web/src/shared/types/index.ts",
+      "why": "Source of the `LeaveStatus` enum the map is keyed by and the accessor takes; unchanged by this phase, and the totality guarantee depends on it."
+    },
+    {
+      "target": "web/vite.config.ts",
+      "why": "Carries the Vitest configuration (`environment: 'jsdom'`, `globals: true`, `setupFiles`) the new test file runs under; it must not be modified, and the test must pass under it."
+    },
+    {
+      "target": "web/tsconfig.json",
+      "why": "`include: [\"src\"]` means the new source and test files are typechecked by `npx tsc --noEmit`; the strict flags there are what turn a missing label into a build failure."
+    }
+  ],
+  "scope": {
+    "affectedDomains": [
+      "web-leave"
+    ],
+    "affectedLayers": [
+      "web-module"
+    ],
+    "isBreakingChange": false,
+    "estimatedComplexity": "small"
+  }
+}
