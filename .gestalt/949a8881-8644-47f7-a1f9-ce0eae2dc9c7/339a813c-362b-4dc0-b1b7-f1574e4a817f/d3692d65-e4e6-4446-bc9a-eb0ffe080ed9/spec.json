@@ -1,0 +1,181 @@
+{
+  "successCriteria": [
+    {
+      "description": "`web/src/modules/leave/index.ts` no longer re-exports `ApiError`: the web-leave module's public entry point publishes only symbols the web-leave module owns (plus `leaveStatusLabel`), and the line `export { ApiError } from '../../infrastructure/api/index';` is gone.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "No file in the web build imports `ApiError` from `web/src/modules/leave/index.ts` or from any other path under `web/src/modules/leave/`; `ApiError` has exactly one public export path, `web/src/infrastructure/api/index.ts`.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "`cd web && npx tsc --noEmit` passes: removing the re-export leaves no dangling import and no unused import anywhere under `web/src` (the web tsconfig sets `noUnusedLocals` and `include: [\"src\"]`, so a leftover import fails the build).",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "`cd web && npx vitest run` passes, including the leave detail page's action-failure test, which still asserts that the page renders the failure's message in its alert region.",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "Every pre-existing export of `web/src/modules/leave/index.ts` is still present and unchanged: `ILeaveService`, `LeaveService`, `canApproveLeave`, `getAvailableLeaveActions`, `displayLeaveStatus`, `leaveStatusLabel`, `validateLeaveRequestInput`, `IBalanceService`, `BalanceService`.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The change touches only `web/src/modules/leave/index.ts` and the single consumer that imported `ApiError` from it; `leave.labels.ts`, `leave.labels.test.ts`, `leave.display.ts`, the three pages and their tests, `web/src/shared/types/index.ts` and every file under `src/` are unchanged.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The web build gains no cross-module import edge that `docs/ARCHITECTURE.md`'s 'Module dependency map' does not declare — in particular no `web-presentation-pages -> web-infrastructure-api` import is added anywhere under `web/src/presentation/`.",
+      "testable": true,
+      "layer": "unit"
+    }
+  ],
+  "constraints": [
+    "The fix is confined to removing the foreign re-export from `web/src/modules/leave/index.ts` and repairing its sole consumer. No other behaviour, export, page, test or configuration changes.",
+    "A module's public entry point exports only symbols that module owns. A symbol owned by another module is imported from the owning module's public entry point and is never re-published from a second module — so `web-leave` must not export `ApiError`, which `web-infrastructure-api` owns.",
+    "No new cross-module import edge may be introduced that the dependency map in `docs/ARCHITECTURE.md` does not declare. `web-presentation-pages -> web-infrastructure-api` is NOT declared, so the presentation layer must not import `ApiError` from `web/src/infrastructure/api/` — that exact import was flagged as a dependency-direction violation at attempt 1.",
+    "No new dependency in `web/package.json`; no change to `web/tsconfig.json`, the Vitest configuration, or the dependency map in `docs/ARCHITECTURE.md`.",
+    "`web/src/modules/leave/leave.labels.ts` and `leave.labels.test.ts` are untouched: the mapping stays total over `LeaveStatus` with no runtime fallback, no `??` default, no `default:` branch, no try/catch and no widened parameter (CLARIFY-009).",
+    "Vitest governs the web root and Jest governs the API (CLARIFY-010); no test-runner dependency or configuration is added or changed.",
+    "The web build must be green after the fix: `cd web && npx tsc --noEmit` and `cd web && npx vitest run` both pass. Removing the export without repairing its consumer breaks both, so the consumer change is part of this fix, not a follow-up.",
+    "The three pages keep obtaining `leaveStatusLabel` from `web/src/modules/leave/index.ts`; the module's public entry point remains the only path a page uses to reach the module."
+  ],
+  "outOfScope": [
+    "The label mapping itself — `web/src/modules/leave/leave.labels.ts`, `LEAVE_STATUS_LABELS`, `leaveStatusLabel` and `leave.labels.test.ts` are unchanged by this fix.",
+    "The three pages and their tests (`LeaveListPage`, `ApprovalsPage`, `LeaveDetailPage` and their `.test.tsx` files) — unchanged by this fix.",
+    "`web/src/modules/leave/leave.display.ts`, `web/src/shared/types/index.ts`, the API client and every backend file under `src/` — unchanged.",
+    "Adding a `web-presentation-pages -> web-infrastructure-api` edge to the dependency map in `docs/ARCHITECTURE.md` — an architecture change owned by the architecture crew, not part of this fix.",
+    "The pre-existing `ApiError` imports in `web/src/presentation/pages/RequestLeavePage.test.tsx` and `web/src/presentation/guards/RequireAuth.test.tsx` — outside this phase's diff; they are the same latent undeclared edge but were passing before this phase.",
+    "Any change to `web/package.json`, `web/tsconfig.json` or the Vitest configuration, and any new dependency."
+  ],
+  "ambiguities": [
+    {
+      "description": "How must the sole consumer (`web/src/presentation/pages/LeaveDetailPage.test.tsx`) obtain the error it rejects with, now that the leave module no longer re-exports `ApiError`? The prescription's generic rule text says to import from the owning module's public entry point, but the mechanical dependency-direction check flagged exactly that import (`import { ApiError } from '../../infrastructure/api/index';`) at attempt 1, and the dependency map declares no `web-presentation-pages -> web-infrastructure-api` edge.",
+      "options": [
+        "Reject with a plain `Error` carrying the same message — the page branches only on `err instanceof Error` and never on `ApiError`, so the assertion is unchanged",
+        "Import `ApiError` from `web/src/infrastructure/api/index.ts` and add the `web-presentation-pages -> web-infrastructure-api` edge to the dependency map (an architecture change; re-triggers the dependency-direction finding unless the map is edited)",
+        "Keep the re-export in `web/src/modules/leave/index.ts` (leaves the symbol-ownership finding open)"
+      ],
+      "impactIfWrong": "high"
+    },
+    {
+      "description": "May the fix touch a file outside `web/src/modules/leave/`? The prescription names only `web/src/modules/leave/index.ts`, but removing the export breaks its sole consumer, so `tsc --noEmit` and `vitest run` fail unless that consumer is repaired in the same change.",
+      "options": [
+        "Yes — repair the sole consumer in the same change; the web build cannot be green otherwise",
+        "No — limit the change to `web/src/modules/leave/index.ts` and accept a red web build"
+      ],
+      "impactIfWrong": "high"
+    },
+    {
+      "description": "Should the same latent undeclared edge be cleaned up in the two other presentation files that import `ApiError` from `web-infrastructure-api` (`RequestLeavePage.test.tsx`, `RequireAuth.test.tsx`), or is the fix scoped strictly to the finding's file and its consumer?",
+      "options": [
+        "Scope strictly to the finding: `web/src/modules/leave/index.ts` plus its sole consumer",
+        "Also repair the two pre-existing presentation imports (widens the diff beyond the finding)"
+      ],
+      "impactIfWrong": "medium"
+    }
+  ],
+  "entityInvariants": [
+    {
+      "entity": "ApiError",
+      "mustExistOrExtend": true,
+      "invariant": "Owned by web-infrastructure-api and published from exactly one public entry point (`web/src/infrastructure/api/index.ts`). No other module re-declares, copies or re-exports it; a consumer imports it from the owning module's public entry point. It is the only error type the API client throws and carries a message, a status and an optional code. No lifecycle states."
+    },
+    {
+      "entity": "LeaveStatusLabelMap",
+      "mustExistOrExtend": true,
+      "invariant": "Unchanged by this fix. Still the ONE home of the leave-status label mapping in web-leave: a total `Record<LeaveStatus, string>` with exactly five enum-keyed entries, and `leaveStatusLabel(status)` as the only accessor, with no runtime fallback and no reversal awareness. No lifecycle states."
+    },
+    {
+      "entity": "web-leave module public surface (index.ts)",
+      "mustExistOrExtend": true,
+      "invariant": "The module's public entry point is the only way into the module, and it publishes only symbols the module itself owns: its services and their interfaces, its actions, its validation, `displayLeaveStatus` and `leaveStatusLabel`. A symbol owned by another module is never part of this surface."
+    }
+  ],
+  "interfaceConstraints": [
+    {
+      "operation": "`web/src/modules/leave/index.ts` — the web-leave module's public export surface",
+      "authRule": "Not applicable — a build-time module surface, no runtime caller and no actor.",
+      "idempotent": false,
+      "errorSemantics": "Must not export `ApiError` or any other symbol owned by another module. Must keep exporting `leaveStatusLabel` and `displayLeaveStatus` alongside the module's own services, actions and validation. A consumer that needs a symbol this surface does not own must import it from the owning module's public entry point."
+    },
+    {
+      "operation": "`ApiError` — the public export path web consumers use",
+      "authRule": "Not applicable — a type/class, not an endpoint.",
+      "idempotent": false,
+      "errorSemantics": "Exactly one public export path exists: `web/src/infrastructure/api/index.ts`. No second path may be published by any other module. A consumer that cannot use that path (because the dependency map declares no edge from its module to web-infrastructure-api) must not depend on `ApiError` at all."
+    },
+    {
+      "operation": "The leave detail page's action-failure error path, as exercised by `web/src/presentation/pages/LeaveDetailPage.test.tsx`",
+      "authRule": "Not applicable — a client-side render path.",
+      "idempotent": false,
+      "errorSemantics": "The page surfaces the failure's message in its alert region for any `Error` and a generic message otherwise; it does not branch on `ApiError`. The test must keep asserting that behaviour, and must not obtain its rejected value through a symbol the leave module does not own."
+    }
+  ],
+  "consistencyRequirements": [
+    {
+      "requirement": "`ApiError` is owned by web-infrastructure-api and published only from its public entry point; import it from there and never re-publish it from another module.",
+      "referencePath": "web/src/infrastructure/api/index.ts"
+    },
+    {
+      "requirement": "The leave module's public entry point lists only symbols the module itself owns; match the existing export style of that file and keep `leaveStatusLabel` beside `displayLeaveStatus`.",
+      "referencePath": "web/src/modules/leave/index.ts"
+    },
+    {
+      "requirement": "The declared cross-module edges the gate reads: `web-presentation-pages` lists web-approvals, web-auth, web-employee, web-leave, web-presentation-components, web-shared-date and web-shared-types — and NOT web-infrastructure-api. Do not add an edge to make an import legal.",
+      "referencePath": "docs/ARCHITECTURE.md"
+    },
+    {
+      "requirement": "The web test style to preserve when repairing the consumer: Vitest imports, `@testing-library/react`, the `AuthProvider`/`MemoryRouter` render helper and the `buildView`/`buildProfile` fixtures.",
+      "referencePath": "web/src/presentation/pages/LeaveDetailPage.test.tsx"
+    },
+    {
+      "requirement": "The page's error contract that the test exercises: it renders `err.message` for any `Error` and a generic message otherwise — it never branches on `ApiError`, so the test's rejected value need not be an `ApiError` instance.",
+      "referencePath": "web/src/presentation/pages/LeaveDetailPage.tsx"
+    },
+    {
+      "requirement": "The label mapping contract is unchanged: total `Record<LeaveStatus, string>` with five enum-keyed entries, `leaveStatusLabel` the only accessor, no fallback (CLARIFY-009).",
+      "referencePath": "web/src/modules/leave/leave.labels.ts"
+    },
+    {
+      "requirement": "The reconciled architecture's `web-leave` module surface lists only the module's own symbols plus `leaveStatusLabel`; `ApiError` is not part of it, so removing the re-export aligns the code with the recorded architecture rather than diverging from it.",
+      "referencePath": ".gestalt/949a8881-8644-47f7-a1f9-ce0eae2dc9c7/architecture/reconciled.json"
+    }
+  ],
+  "integrationPoints": [
+    {
+      "target": "web/src/modules/leave/index.ts",
+      "why": "The file the finding names; the foreign `ApiError` re-export is removed here."
+    },
+    {
+      "target": "web/src/presentation/pages/LeaveDetailPage.test.tsx",
+      "why": "The sole consumer of the removed re-export (`import { ApiError } from '../../modules/leave/index';`). It must be repaired in the same change or `tsc --noEmit` and `vitest run` both fail."
+    },
+    {
+      "target": "web/src/infrastructure/api/index.ts",
+      "why": "The owning module's public entry point for `ApiError` — the only sanctioned export path for that symbol."
+    },
+    {
+      "target": "docs/ARCHITECTURE.md — 'Module dependency map'",
+      "why": "The declared edges the mechanical dependency-direction check reads; the fix must not require a new edge, and the map must not be edited to legalise one."
+    }
+  ],
+  "scope": {
+    "affectedDomains": [
+      "web-leave",
+      "web-presentation-pages"
+    ],
+    "affectedLayers": [
+      "web-modules",
+      "web-presentation"
+    ],
+    "isBreakingChange": false,
+    "estimatedComplexity": "small"
+  }
+}
