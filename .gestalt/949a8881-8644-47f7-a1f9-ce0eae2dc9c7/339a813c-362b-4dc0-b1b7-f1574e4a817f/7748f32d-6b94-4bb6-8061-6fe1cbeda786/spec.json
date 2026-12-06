@@ -1,0 +1,142 @@
+{
+  "successCriteria": [
+    {
+      "description": "`web/src/presentation/pages/LeaveDetailPage.test.tsx` contains no import specifier that resolves to the `web-infrastructure-api` module (no `'../../infrastructure/api/index'` or any other path under `web/src/infrastructure/api/`); the error type it uses resolves to `web-leave` (`../../modules/leave/index`).",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "`web/src/modules/leave/index.ts` re-exports `ApiError` from `../../infrastructure/api/index`, so `import { ApiError } from '../../modules/leave/index'` type-checks and yields the SAME class object as `web/src/infrastructure/api/api-error.ts` (an instance constructed through the web-leave path satisfies `instanceof ApiError` for the infrastructure path and vice versa).",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The existing case \"surfaces the API error message when an action fails\" in `web/src/presentation/pages/LeaveDetailPage.test.tsx` still passes with unchanged behaviour: when the leave service rejects with the error, the page renders a `role=\"alert\"` element whose text content is the error's message ('Cannot submit').",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "`cd web && npx vitest run` passes and `cd web && npx tsc --noEmit` passes for the web root after the change.",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "Only `web/src/presentation/pages/LeaveDetailPage.test.tsx` and `web/src/modules/leave/index.ts` differ from the pre-fix state; `web/src/infrastructure/api/**`, `web/src/shared/types/index.ts`, `web/src/presentation/pages/LeaveDetailPage.tsx`, the other page tests and every file under `src/` are byte-identical to before.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The module dependency map gains no new edge: the only cross-module edges the fix relies on are `web-presentation-pages -> web-leave` and `web-leave -> web-infrastructure-api`, both already listed in docs/ARCHITECTURE.md's dependency map; no `web-presentation-pages -> web-infrastructure-api` and no `web-shared-types -> web-infrastructure-api` edge exists after the change.",
+      "testable": true,
+      "layer": "unit"
+    }
+  ],
+  "constraints": [
+    "`ApiError` keeps its single home: it stays defined in `web/src/infrastructure/api/api-error.ts` and exported from `web/src/infrastructure/api/index.ts`. It must NOT be relocated, redefined, subclassed or duplicated anywhere else in the web build — the fix adds a re-export path, not a second class.",
+    "`web/src/shared/types/index.ts` must not gain `ApiError` in any form (neither a declaration nor a re-export): `web-shared-types` has no sanctioned edge to `web-infrastructure-api`, and the reconciled architecture records that this feature promotes nothing into that location.",
+    "The fix must be expressible with the edges the dependency map already contains (`web-presentation-pages -> web-leave`, `web-leave -> web-infrastructure-api`). Widening the map to sanction `web-presentation-pages -> web-infrastructure-api` is not an acceptable resolution.",
+    "The test must keep using the real `ApiError` class (the one the pages surface), not a locally-declared stand-in error type; the class identity must be the single one defined in `web/src/infrastructure/api/api-error.ts`.",
+    "The change to `web/src/presentation/pages/LeaveDetailPage.test.tsx` is limited to where the error symbol comes from: the Vitest + `@testing-library/react` structure, the `AuthProvider`/`MemoryRouter` render helper, the `buildView`/`buildProfile`/`buildApiClient`/`buildLeaveService`/`buildEmployeeService` fixtures and every existing assertion stay as they are.",
+    "`web/src/presentation/pages/LeaveDetailPage.tsx` is not modified: it already surfaces a failed action as `err instanceof Error ? err.message : 'Something went wrong'` in a `role=\"alert\"` element, and that behaviour is what the test asserts.",
+    "No backend file under `src/` and no API contract changes: this is a web-root import-direction fix only.",
+    "The re-export added to `web/src/modules/leave/index.ts` must be additive: no existing export of that entry point may be removed, renamed or re-typed, and the entry point stays the only path pages use to reach the module's symbols."
+  ],
+  "outOfScope": [
+    "The other pre-existing unsanctioned `ApiError` imports from `web-infrastructure-api` in web tests (`web/src/presentation/guards/RequireAuth.test.tsx`, `web/src/presentation/pages/RequestLeavePage.test.tsx`, `web/src/modules/*/*.test.ts`): the finding names only `LeaveDetailPage.test.tsx`, and those lines are not part of this fix.",
+    "Widening the module dependency map (or the `qualityGate.applicationRoots` configuration) to sanction `web-presentation-pages -> web-infrastructure-api`.",
+    "Moving, redefining or promoting `ApiError` into `web-shared-types` or any other module, and any change to `web/src/infrastructure/api/api-error.ts` or `api-client.ts`.",
+    "Any change to the leave-status label mapping, `displayLeaveStatus`, the pages' rendering, the API client's behaviour, or any backend file under `src/`."
+  ],
+  "ambiguities": [
+    {
+      "description": "The finding's prescription offers `web-shared-types` as a possible source for the error type/value, but `web-shared-types` has no sanctioned edge to `web-infrastructure-api` and the reconciled record promotes nothing into it. The chief-architect consult resolved the sanctioned home to `web-leave`'s public entry point (`web/src/modules/leave/index.ts`), which already holds the `web-infrastructure-api` edge. The residual choice is whether the test should reference `ApiError` at all.",
+      "options": [
+        "Re-export `ApiError` from `web/src/modules/leave/index.ts` and import it from `../../modules/leave/index` in the test (resolved by the chief-architect consult)",
+        "Define or re-export `ApiError` in `web/src/shared/types/index.ts` (rejected: adds an unsanctioned `web-shared-types -> web-infrastructure-api` edge and contradicts the reconciled record)",
+        "Drop `ApiError` from the test and construct a plain `Error` (removes the dependency but stops the test exercising the error type the pages actually surface)"
+      ],
+      "impactIfWrong": "medium"
+    }
+  ],
+  "entityInvariants": [
+    {
+      "entity": "ApiError (web-infrastructure-api, web/src/infrastructure/api/api-error.ts)",
+      "mustExistOrExtend": true,
+      "invariant": "Exactly one class definition exists in the web build; it is an `Error` subclass whose `message` is the text surfaces render, and every other module obtains it by re-export from a module it is allowed to import — never by a second declaration, subclass or structural clone. Its lifecycle is unchanged by this fix: constructed at the API boundary, propagated as a rejection, read for its message by the presentation layer."
+    },
+    {
+      "entity": "web-leave public surface (web/src/modules/leave/index.ts)",
+      "mustExistOrExtend": true,
+      "invariant": "The module's public entry point is additive-only: it keeps every existing export (`ILeaveService`, `LeaveService`, `canApproveLeave`, `getAvailableLeaveActions`, `displayLeaveStatus`, `leaveStatusLabel`, `validateLeaveRequestInput`, `IBalanceService`, `BalanceService`) with unchanged names and meaning, and it remains the single import path pages use. It may gain a re-export of a symbol the module is already sanctioned to depend on; it may not become a place where a symbol is defined."
+    }
+  ],
+  "interfaceConstraints": [
+    {
+      "operation": "Obtain the `ApiError` class through the `web-leave` public entry point (`web/src/modules/leave/index.ts`) instead of through `web-infrastructure-api` directly.",
+      "authRule": "None — a module re-export carries no authentication or authorization semantics.",
+      "idempotent": true,
+      "errorSemantics": "Importing the symbol must never throw and must resolve to the identical class object exported by `web/src/infrastructure/api/index.ts`; a missing or renamed re-export is a compile error (`tsc --noEmit`), not a runtime fallback."
+    },
+    {
+      "operation": "A failed leave action on the leave-detail page surfaces the failure's message to the user (the behaviour the test asserts).",
+      "authRule": "Unchanged: the page renders inside the existing `AuthProvider` context; the test supplies the auth service, token storage and API client as it does today.",
+      "idempotent": false,
+      "errorSemantics": "A rejected action renders the error's `message` in a `role=\"alert\"` element; a non-`Error` rejection renders the generic fallback text. The test must assert the message text, and must not assert on the error's class, status or code."
+    }
+  ],
+  "consistencyRequirements": [
+    {
+      "requirement": "Reuse the existing `ApiError` class rather than declaring a new error type: the symbol the test constructs must be the one defined here and re-exported by the module entry point beside it.",
+      "referencePath": "web/src/infrastructure/api/api-error.ts"
+    },
+    {
+      "requirement": "Match the existing re-export style of the leave module's entry point — named re-exports only, no default export, no wildcard `export *`, no re-typed alias — and keep the file's existing export order/grouping intact.",
+      "referencePath": "web/src/modules/leave/index.ts"
+    },
+    {
+      "requirement": "Match the sibling pattern of importing a module's public entry point rather than a file inside it: pages and their tests reach `web-leave` through `../../modules/leave/index`, never through `leave.labels.ts`, `leave.service.ts` or any other internal file.",
+      "referencePath": "web/src/presentation/pages/LeaveDetailPage.tsx"
+    },
+    {
+      "requirement": "Keep the test file's existing shape — Vitest imports (`describe`, `expect`, `it`, `vi`), the `AuthProvider`/`MemoryRouter`/`Routes` render helper, and the `buildView`/`buildProfile`/`buildApiClient`/`buildLeaveService`/`buildEmployeeService` fixtures — changing only the source of the error symbol.",
+      "referencePath": "web/src/presentation/pages/LeaveDetailPage.test.tsx"
+    },
+    {
+      "requirement": "The dependency map in the maintained architecture is the authority for which cross-module imports are legal: `web-presentation-pages -> web-leave` and `web-leave -> web-infrastructure-api` are listed; `web-presentation-pages -> web-infrastructure-api` and `web-shared-types -> web-infrastructure-api` are not, and the layering rule is presentation -> modules -> infrastructure -> shared.",
+      "referencePath": "docs/ARCHITECTURE.md"
+    },
+    {
+      "requirement": "Match the reconciled module ownership: `ApiError` is owned by `web-infrastructure-api` (`web/src/infrastructure/api/`), `web-leave` owns `web/src/modules/leave/index.ts` as its public entry point, and `web-shared-types` owns only the `LeaveStatus` enum and gains nothing from this feature.",
+      "referencePath": ".gestalt/949a8881-8644-47f7-a1f9-ce0eae2dc9c7/architecture/reconciled.json"
+    }
+  ],
+  "integrationPoints": [
+    {
+      "target": "web/src/modules/leave/index.ts",
+      "why": "The re-export site: it is the module entry point `web-presentation-pages` is already sanctioned to import, and `web-leave` already holds the sanctioned edge to `web-infrastructure-api`, so the symbol becomes reachable without adding an edge."
+    },
+    {
+      "target": "web/src/presentation/pages/LeaveDetailPage.test.tsx",
+      "why": "The offending import site named by the finding; its error-symbol import must be re-pointed at the sanctioned module while its assertions stay unchanged."
+    },
+    {
+      "target": "web/src/infrastructure/api/index.ts",
+      "why": "The source of the re-exported symbol; it stays the module's public entry point and the single place `ApiError` is exported from, so the re-export must point at it rather than at `api-error.ts` directly."
+    },
+    {
+      "target": "web/src/presentation/pages/LeaveDetailPage.tsx",
+      "why": "The unchanged consumer whose error-surfacing behaviour the test asserts; it defines the contract the test must keep exercising (message rendered in a `role=\"alert\"` element)."
+    }
+  ],
+  "scope": {
+    "affectedDomains": [
+      "web-frontend"
+    ],
+    "affectedLayers": [
+      "presentation",
+      "modules"
+    ],
+    "isBreakingChange": false,
+    "estimatedComplexity": "small"
+  }
+}
