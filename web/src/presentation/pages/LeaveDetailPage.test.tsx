@@ -16,7 +16,7 @@ import {
   LeaveStatus,
   LeaveTypeCode,
 } from '../../shared/types/index';
-import { ApiError } from '../../infrastructure/api/index';
+import { ApiError } from '../../modules/leave/index';
 import { LeaveDetailPage } from './LeaveDetailPage';
 
 type AuthProviderProps = ComponentProps<typeof AuthProvider>;

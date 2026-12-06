@@ -6,3 +6,4 @@ export { leaveStatusLabel } from './leave.labels';
 export { validateLeaveRequestInput } from './leave.validation';
 export type { IBalanceService } from './balance.service';
 export { BalanceService } from './balance.service';
+export { ApiError } from '../../infrastructure/api/index';
