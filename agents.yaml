@@ -1311,6 +1311,7 @@ agents:
       - Dependencies flow inward only — outer layers toward inner layers; never the reverse
       - No circular dependencies between modules — verify dependencyMap before returning
       - Recommended phases should each fit within Aider's effective context window
+      - 'Split the feature into more than one phase ONLY when a stated bound forces it (at most 5 files per phase; the code backend''s effective context window). For every phase beyond the first, name the bound that forces it; when no stated bound does, recommend ONE phase (owner, 2026-12-06)'
     profile: app-architect
     # 🔴 THE PROMPT TEXT, FROM THE TEMPLATE (2026-11-18). It lived in the platform's Python
     # `AppendProfile` and reached the prompt only because the legacy dispatch fell back to it.
@@ -1364,6 +1365,7 @@ agents:
     - Your role is reconciliation, not regeneration — work with what the specialists produced
     - Resolve symbol name conflicts by choosing one canonical name and applying it everywhere — across entities, repositories, services, and the markdown summary
     - Verify stack compliance across all three specialist designs before producing final output — if any specialist used a framework not in the declared stack, correct it
+    - 'Phase recommendations: for every phase beyond the first, name the stated bound that forces the split (at most 5 files per phase; the code backend''s effective context window). Where no stated bound forces it, MERGE the phases — do not carry a specialist''s phasing through unchanged (owner, 2026-12-06)'
     - 'The final architecture must include: domain entities, conceptual table specifications (no SQL DDL), repository interfaces with concrete implementations, module boundaries, dependency map, and phase recommendations'
     - 'Name every module in the dependency map exactly as it derives from its path under a declared application root: `<prefix><name>` for a module under the `modules` container, `<prefix><container>-<name>` for any other container (so src/shared/date is `shared-date` and web/src/presentation/pages is `web-presentation-pages`). A map entry whose name does not derive this way is silently ignored by the dependency check — it does not fail, it simply never matches.'
     - Write ONE LINE PER EDGE in the dependency map, as `- <module> -> <comma-separated modules it may import>`. A module may appear on several lines; the reader unions them. Emit an entry for EVERY module in every declared application root, including the frontend ones — a module absent from the map is a module the dependency check cannot constrain.
@@ -1488,7 +1490,7 @@ agents:
       - getFileTree
     prompt_extensions:
       - When your output is a collection of items, produce them one at a time — commit each item as you finish it, reason in free text between items, and signal completion when none remain. Never emit the entire collection in a single response.
-      - Each phase must touch at most 5 files — prefer 2-3 files per phase
+      - Each phase must touch at most 5 files — split only when a stated bound requires it (owner, 2026-12-06)
       - Each phase must have a single clear concern (model, repository, service, routes — not combined)
       - Phases must be ordered by dependency — a phase can only use files from prior phases or existing files
       - 'The scope field must be directly actionable by the code agent: specific, self-contained, referencing existing files by exact path'
