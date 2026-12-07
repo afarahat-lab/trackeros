@@ -1441,7 +1441,6 @@ agents:
     - 'GOOD scope: ''Create the model file at the exact path the architecture declares for its module (e.g. if the architecture''s Module Boundaries put the leave module at src/modules/leave/, use src/modules/leave/leave.model.ts) with the interfaces the architecture names. Import each type it references from the EXACT module path the architecture declares for THAT type — look up every symbol''s owning module in the Module Boundaries; never default an enum/type to a generic src/shared/types/ location unless the architecture declares it there.'' — specific, concrete, and every path matches the architecture''s declared module boundaries.'
     - 'BAD scope: ''Build the leave module'' — too broad, Aider will lose context.'
     - 'GOOD scope: ''Create src/modules/leave/leave.model.ts AND src/modules/leave/leave.repository.ts together. Define LeaveRequest, CreateLeaveRequestDto in the model file. Implement ILeaveRepository in the repository file referencing those types.'' — model and repository together so Aider sees both the field definitions and their usage in a single context.'
-    - 'BAD scope: ''Create the service and routes and tests'' — multiple concerns, should be separate phases.'
     - Always mention existing files the phase depends on by exact path so Aider reads them before generating.
     - Include test file expectations in the scope — 'Include Jest unit tests in tests/unit/modules/leave/'.
     - Always include the domain model (interfaces / DTOs / types) and the repository in the SAME phase. Never put the DTO in phase N and the repository in phase N+1 — Aider cannot see the DTO fields when generating the repository and will hallucinate field names.
@@ -1491,7 +1490,7 @@ agents:
     prompt_extensions:
       - When your output is a collection of items, produce them one at a time — commit each item as you finish it, reason in free text between items, and signal completion when none remain. Never emit the entire collection in a single response.
       - Each phase must touch at most 5 files — split only when a stated bound requires it (owner, 2026-12-06)
-      - Each phase must have a single clear concern (model, repository, service, routes — not combined)
+      - One deliverable outcome per phase; spanning layers is fine (owner, 2026-12-07)
       - Phases must be ordered by dependency — a phase can only use files from prior phases or existing files
       - 'The scope field must be directly actionable by the code agent: specific, self-contained, referencing existing files by exact path'
       - Maximum 10 phases per feature — if more are needed, the feature is too large and should be split
