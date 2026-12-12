@@ -124,8 +124,7 @@
     "maxPhasesPerFeature": 10,
     "maxFilesPerPhase": 5,
     "architectureReviewPerPhase": true,
-    "maxPhaseRetries": 2,
-    "engine": "langgraph"
+    "maxPhaseRetries": 2
   },
   "tokenManagement": {
     "promptCompressionThreshold": 6000,

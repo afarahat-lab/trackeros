@@ -1020,7 +1020,7 @@ agents:
 
   # ─── Architecture crew (TR_051 / ADR-056 Phase 1) ────────────────────
   # Replaces the single architecture-agent's feature-level designFeature
-  # + reviewDesign pass with a LangGraph StateGraph crew. Three specialists
+  # + reviewDesign pass with a crew. Three specialists
   # deliberate in parallel; the chief reconciles. The architecture-agent
   # entry above remains in use for per-phase designPhase + reviewPhaseDesign
   # (Phase 2 of the migration will replace those too).
