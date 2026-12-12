@@ -328,10 +328,12 @@ phases:
           # Quoted: pipeline `params` are `dict[str, str]`.
           params: { agents: "review-agent,constraint-agent" }
           output: { name: feature_review_result, channel: workflow_state }
+      # The merge CONSUMES the verify node's verdict, not only its position after it — the
+      # platform's validator refuses a merge that does not (`merge_without_verdict`, owner 2026-11-19).
       - id: merge-feature
         type: action
         action: branch_merge
-        inputs: [feature_branch]
+        inputs: [feature_branch, feature_review_result]
         params: { kind: feature-to-main }
         output: { name: feature_merge_sha, channel: workflow_state }
       - id: mark-complete
