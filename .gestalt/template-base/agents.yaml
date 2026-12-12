@@ -671,27 +671,28 @@ agents:
     - Dependencies flow in one direction only — from outer layers toward inner layers. Inner layers must not depend on outer layers. Separately, a CROSS-MODULE dependency is permitted ONLY if the importing module's entry in the dependency map in ARCHITECTURE.md lists the imported module. An import of a module that is absent from that list IS a violation even when both modules sit at the same layer — report it with rule id dependency-direction.
     - Error handling must be explicit. Callers must not be exposed to unhandled failures from dependencies.
     - 'Do not redefine a symbol another module already owns. The platform has ALREADY enumerated every exported declaration in this repository and given you the complete list of names exported by more than one module, in the ''Symbol-ownership candidates (R6)'' section below. Judge those candidates: for each one, read the declarations and decide whether they are the SAME CONCEPT (same shape, same meaning, one rightful owner) or genuinely DIFFERENT concepts that happen to share a name. The test is conceptual identity, NOT name identity — a shared name with different fields or meaning, owned by THIS module, is a legitimately distinct declaration and is not a violation. Where they ARE the same concept, the fix is to import from the owning module''s public entry point instead of declaring a second copy. DO NOT search, grep, list or sweep the tree for candidates: the list is computed and complete, and a sweep is how this rule used to consume an entire review budget without reaching a verdict. The ''Deterministic checks the platform has ALREADY run'' block states R6''s result explicitly, including when it is zero — trust that line and do NOT grep to confirm it.'
-    verificationGuidance:
-    - Before evaluating any finding, read ARCHITECTURE.md to understand this project's specific layer names, boundaries, and directory structure. Use this to determine what constitutes the data access layer, business logic layer, and routing layer for this project.
-    - A finding is only valid if it violates a rule given the actual structure of this project as described in ARCHITECTURE.md.
-    - 'Scope your evaluation to the files changed in this phase only; files outside that set were passing
-      before this phase, so do not re-evaluate them. When the ''Phase scope'' block LISTS the changed
-      files, those are authoritative — evaluate exactly them and do NOT re-derive the list, because a
-      second derivation can disagree with the one the platform already resolved. Only when the block
-      gives a defaultBranch but no file list should you derive it yourself, and then use the gitDiff
-      TOOL with baseRef `origin/<defaultBranch>` — never a shell `git diff`. gitDiff compares from the
-      MERGE BASE; a shell `git diff origin/<defaultBranch>..HEAD` is two-dot and attributes the default
-      branch''s OWN later changes to this branch as deletions. That produced a fully-reasoned false
-      finding on 2026-10-12: a reviewer reported that a branch had removed 147 lines of configuration
-      that the default branch had ADDED after the branch was cut (the branch''s real change to that file
-      was +14/-2). You cannot tell the difference from inside the output, so use the tool. If gitDiff
-      fails or returns empty, fall through to evaluating the artifact files inlined above.'
-    - 'The repository pattern is sanctioned data-access delegation. A business-logic-layer service that depends on a repository INTERFACE — via constructor injection or by importing the interface type — is correctly delegating data access to the data access layer; this is NOT a data-access-layer violation. Only flag a data-access violation when a non-data-access-layer file performs data access DIRECTLY: inline SQL, connection management, query execution, or direct datastore calls.'
-    - Before reporting an import as a broken, missing, or non-existent dependency, confirm the target file is actually absent on the branch using readFile or `ls` via executeScript. A file created in a PRIOR phase is intentionally not in this phase's diff but DOES exist on the branch — never flag an import of a prior-phase file as broken or missing.
-    - Consult the dependency-direction graph in ARCHITECTURE.md. A cross-module dependency that follows a documented allowed direction is sanctioned — do not flag it as a circular or bidirectional-dependency risk unless you find an ACTUAL reverse import that creates a cycle. Speculative risk is not a violation.
-    - The project's shared infrastructure directory (the common/shared module location defined in ARCHITECTURE.md) hosts cross-cutting infrastructure — shared connection pools or clients, utility modules, and shared type definitions. This directory is sanctioned shared infrastructure, NOT a layering violation. Data-access-layer code that imports a shared connection pool or client from the shared infrastructure directory is following the correct pattern. Do NOT flag such imports as data-access-layer violations, and do NOT flag the shared connection/utility module itself as data access outside the data access layer.
-    - A service class calling a method on an injected repository interface is correct delegation to the data-access layer. Do NOT flag this as direct data access — the call goes through the interface, not to a data store directly.
-    - Reading properties or fields on a domain model object that was returned by a repository call is business logic, not data access. Do NOT flag field access on fetched domain objects as a data-access-layer violation.
+    guidance:
+      Verification guidance:
+      - Before evaluating any finding, read ARCHITECTURE.md to understand this project's specific layer names, boundaries, and directory structure. Use this to determine what constitutes the data access layer, business logic layer, and routing layer for this project.
+      - A finding is only valid if it violates a rule given the actual structure of this project as described in ARCHITECTURE.md.
+      - 'Scope your evaluation to the files changed in this phase only; files outside that set were passing
+        before this phase, so do not re-evaluate them. When the ''Phase scope'' block LISTS the changed
+        files, those are authoritative — evaluate exactly them and do NOT re-derive the list, because a
+        second derivation can disagree with the one the platform already resolved. Only when the block
+        gives a defaultBranch but no file list should you derive it yourself, and then use the gitDiff
+        TOOL with baseRef `origin/<defaultBranch>` — never a shell `git diff`. gitDiff compares from the
+        MERGE BASE; a shell `git diff origin/<defaultBranch>..HEAD` is two-dot and attributes the default
+        branch''s OWN later changes to this branch as deletions. That produced a fully-reasoned false
+        finding on 2026-10-12: a reviewer reported that a branch had removed 147 lines of configuration
+        that the default branch had ADDED after the branch was cut (the branch''s real change to that file
+        was +14/-2). You cannot tell the difference from inside the output, so use the tool. If gitDiff
+        fails or returns empty, fall through to evaluating the artifact files inlined above.'
+      - 'The repository pattern is sanctioned data-access delegation. A business-logic-layer service that depends on a repository INTERFACE — via constructor injection or by importing the interface type — is correctly delegating data access to the data access layer; this is NOT a data-access-layer violation. Only flag a data-access violation when a non-data-access-layer file performs data access DIRECTLY: inline SQL, connection management, query execution, or direct datastore calls.'
+      - Before reporting an import as a broken, missing, or non-existent dependency, confirm the target file is actually absent on the branch using readFile or `ls` via executeScript. A file created in a PRIOR phase is intentionally not in this phase's diff but DOES exist on the branch — never flag an import of a prior-phase file as broken or missing.
+      - Consult the dependency-direction graph in ARCHITECTURE.md. A cross-module dependency that follows a documented allowed direction is sanctioned — do not flag it as a circular or bidirectional-dependency risk unless you find an ACTUAL reverse import that creates a cycle. Speculative risk is not a violation.
+      - The project's shared infrastructure directory (the common/shared module location defined in ARCHITECTURE.md) hosts cross-cutting infrastructure — shared connection pools or clients, utility modules, and shared type definitions. This directory is sanctioned shared infrastructure, NOT a layering violation. Data-access-layer code that imports a shared connection pool or client from the shared infrastructure directory is following the correct pattern. Do NOT flag such imports as data-access-layer violations, and do NOT flag the shared connection/utility module itself as data access outside the data access layer.
+      - A service class calling a method on an injected repository interface is correct delegation to the data-access layer. Do NOT flag this as direct data access — the call goes through the interface, not to a data store directly.
+      - Reading properties or fields on a domain model object that was returned by a repository call is business logic, not data access. Do NOT flag field access on fetched domain objects as a data-access-layer violation.
     reference_paths:
     - HARNESS.json
     - docs/ARCHITECTURE.md
@@ -785,9 +786,10 @@ agents:
     - Only flag violations for concerns explicitly in scope for this intent.
     - Do not flag items as missing if they already exist on the project main branch.
     - A finding is only valid if it is supported by quoted evidence from the artifact.
-    verificationGuidance:
-    - Before reviewing, read ARCHITECTURE.md to understand the project's layer structure, naming conventions, and boundaries. Use this as the reference for what is correct versus what is a violation.
-    - Verify any architectural finding against ARCHITECTURE.md before emitting it.
+    guidance:
+      Verification guidance:
+      - Before reviewing, read ARCHITECTURE.md to understand the project's layer structure, naming conventions, and boundaries. Use this as the reference for what is correct versus what is a violation.
+      - Verify any architectural finding against ARCHITECTURE.md before emitting it.
     role: "Senior engineer and code reviewer"
     goal: "Assess generated code quality and architectural correctness — verify findings with executeScript before flagging"
     llm:
@@ -982,17 +984,18 @@ agents:
     - When a canonical schema is provided for a table, use it exactly. Do not redefine column types, sizes, or constraints. A table must have one definition across all architecture views.
     - When the declared stack includes a relational database, you MUST include a complete SQL schema in your output for every persistent domain entity you define. A domain entity without a corresponding table definition is incomplete. The schema must include column names, types, constraints, and indices relevant to the entity's lifecycle.
     - Cross-module dependencies must target the owning module's public SERVICE interface, never its repository or other private files. When a per-phase design needs data owned by another module, specify a dependency on that module's service — not its repository. A service depending on its OWN module's repository interface is the standard repository pattern and is correct.
-    architectureGuidance:
-    - 'For high-level design: identify domain entities (names + key attributes), module list (name + path + what it owns), dependency direction, and recommended phase sequence. Nothing more.'
-    - 'For per-phase design: produce exact TypeScript interface signatures, specific import statements using actual file paths, SQL schema if needed, and 3-5 measurable success criteria.'
-    - Phase designs must reference only files that already exist OR files being created in this phase — never assume future phases exist.
-    - Keep per-phase designs focused on the phase scope — do not redesign the whole feature.
-    - 'Per-phase design must include for each dependency: exact file path, exact exported names, exact import statement. Scope: only files that exist now + files being created this phase. Nothing else.'
-    - Never reference a module by name alone — always by its exact file path relative to the file being created.
-    - For every interface or abstraction you define, specify the concrete implementation that backs it using the declared project stack. Do not leave implementation choices ambiguous — specify enough detail that a developer can implement without asking clarifying questions.
-    - The project stack declared in HARNESS.json is the authoritative source for all technology choices. You MUST use the declared test framework, web framework, database client, and package manager exactly as named. Do not substitute alternatives based on personal preference or assumed defaults. If the declared stack names a specific framework, every reference in your output must use that framework's name and conventions.
-    - 'Before emitting your response, verify: every framework reference in your output matches the declared stack. If you find a mismatch, correct it before returning.'
-    - Every state transition described in the feature must have a corresponding method in at least one phase. If an entity changes state during the feature lifecycle, ensure the phase plan includes a method for each transition — not just the initial creation.
+    guidance:
+      Architecture guidance:
+      - 'For high-level design: identify domain entities (names + key attributes), module list (name + path + what it owns), dependency direction, and recommended phase sequence. Nothing more.'
+      - 'For per-phase design: produce exact TypeScript interface signatures, specific import statements using actual file paths, SQL schema if needed, and 3-5 measurable success criteria.'
+      - Phase designs must reference only files that already exist OR files being created in this phase — never assume future phases exist.
+      - Keep per-phase designs focused on the phase scope — do not redesign the whole feature.
+      - 'Per-phase design must include for each dependency: exact file path, exact exported names, exact import statement. Scope: only files that exist now + files being created this phase. Nothing else.'
+      - Never reference a module by name alone — always by its exact file path relative to the file being created.
+      - For every interface or abstraction you define, specify the concrete implementation that backs it using the declared project stack. Do not leave implementation choices ambiguous — specify enough detail that a developer can implement without asking clarifying questions.
+      - The project stack declared in HARNESS.json is the authoritative source for all technology choices. You MUST use the declared test framework, web framework, database client, and package manager exactly as named. Do not substitute alternatives based on personal preference or assumed defaults. If the declared stack names a specific framework, every reference in your output must use that framework's name and conventions.
+      - 'Before emitting your response, verify: every framework reference in your output matches the declared stack. If you find a mismatch, correct it before returning.'
+      - Every state transition described in the feature must have a corresponding method in at least one phase. If an entity changes state during the feature lifecycle, ensure the phase plan includes a method for each transition — not just the initial creation.
     role: "Senior software architect"
     goal: "Produce high-level architecture designs and focused per-phase technical specifications that fit the existing project structure"
     llm:
@@ -1335,19 +1338,20 @@ agents:
     - Domain model files (*.model.ts, interfaces, DTOs, types) must be in the same phase as any repository that uses them.
     - The architecture specification provided above defines the canonical type names, interface names, and symbol names for this feature. Use these exact names in all phase scopes. Do not invent alternative names or rename types.
     - The architecture's Module Boundaries (each module's declared `path` and the symbols it `owns`) are equally binding for FILE PLACEMENT. Every file you scope MUST be created under the exact directory the architecture declares for its owning module. If the architecture declares a module with path `X` that owns symbol `S`, the file defining `S` MUST live under `X` — never in a different directory (e.g. a generic `src/shared/types/` folder) unless the architecture itself declares that path for that symbol. Read the architecture's Module Boundaries and place every file accordingly. Do not invent alternative locations or relocate a symbol out of its declared module. This has the same binding authority as the naming rule above.
-    phaseScopingRules:
-    - 'GOOD scope: ''Create the model file at the exact path the architecture declares for its module (e.g. if the architecture''s Module Boundaries put the leave module at src/modules/leave/, use src/modules/leave/leave.model.ts) with the interfaces the architecture names. Import each type it references from the EXACT module path the architecture declares for THAT type — look up every symbol''s owning module in the Module Boundaries; never default an enum/type to a generic src/shared/types/ location unless the architecture declares it there.'' — specific, concrete, and every path matches the architecture''s declared module boundaries.'
-    - 'BAD scope: ''Build the leave module'' — too broad, Aider will lose context.'
-    - 'GOOD scope: ''Create src/modules/leave/leave.model.ts AND src/modules/leave/leave.repository.ts together. Define LeaveRequest, CreateLeaveRequestDto in the model file. Implement ILeaveRepository in the repository file referencing those types.'' — model and repository together so Aider sees both the field definitions and their usage in a single context.'
-    - 'BAD scope: ''Create the service and routes and tests'' — multiple concerns, should be separate phases.'
-    - Always mention existing files the phase depends on by exact path so Aider reads them before generating.
-    - Include test file expectations in the scope — 'Include Jest unit tests in tests/unit/modules/leave/'.
-    - Always include the domain model (interfaces / DTOs / types) and the repository in the SAME phase. Never put the DTO in phase N and the repository in phase N+1 — Aider cannot see the DTO fields when generating the repository and will hallucinate field names.
-    - A phase that creates a repository MUST also include the DTO / interface file that defines the types the repository operates on.
-    - 'Each phase scope MUST explicitly list the files created in prior phases that this phase depends on, using their exact paths. Example: ''This phase depends on src/modules/leave/leave.model.ts from Phase 1 — read it before generating any code that references its types.'' Without this, Aider will hallucinate field names instead of reading the actual type definitions.'
-    - When writing a repository phase scope, always reference the exact model/interface file path from the prior phase. Never assume Aider knows what types exist.
-    - The file list in each phase scope is an estimate. The architecture agent will produce the authoritative file list for each phase. Your scope text must not contradict the architecture output — if the architecture specifies 3 files, the scope must not claim 2.
-    - When writing file counts in phase scopes, use 'approximately' or give a range rather than an exact number. The architecture agent determines the exact file list.
+    guidance:
+      Phase scoping rules:
+      - 'GOOD scope: ''Create the model file at the exact path the architecture declares for its module (e.g. if the architecture''s Module Boundaries put the leave module at src/modules/leave/, use src/modules/leave/leave.model.ts) with the interfaces the architecture names. Import each type it references from the EXACT module path the architecture declares for THAT type — look up every symbol''s owning module in the Module Boundaries; never default an enum/type to a generic src/shared/types/ location unless the architecture declares it there.'' — specific, concrete, and every path matches the architecture''s declared module boundaries.'
+      - 'BAD scope: ''Build the leave module'' — too broad, Aider will lose context.'
+      - 'GOOD scope: ''Create src/modules/leave/leave.model.ts AND src/modules/leave/leave.repository.ts together. Define LeaveRequest, CreateLeaveRequestDto in the model file. Implement ILeaveRepository in the repository file referencing those types.'' — model and repository together so Aider sees both the field definitions and their usage in a single context.'
+      - 'BAD scope: ''Create the service and routes and tests'' — multiple concerns, should be separate phases.'
+      - Always mention existing files the phase depends on by exact path so Aider reads them before generating.
+      - Include test file expectations in the scope — 'Include Jest unit tests in tests/unit/modules/leave/'.
+      - Always include the domain model (interfaces / DTOs / types) and the repository in the SAME phase. Never put the DTO in phase N and the repository in phase N+1 — Aider cannot see the DTO fields when generating the repository and will hallucinate field names.
+      - A phase that creates a repository MUST also include the DTO / interface file that defines the types the repository operates on.
+      - 'Each phase scope MUST explicitly list the files created in prior phases that this phase depends on, using their exact paths. Example: ''This phase depends on src/modules/leave/leave.model.ts from Phase 1 — read it before generating any code that references its types.'' Without this, Aider will hallucinate field names instead of reading the actual type definitions.'
+      - When writing a repository phase scope, always reference the exact model/interface file path from the prior phase. Never assume Aider knows what types exist.
+      - The file list in each phase scope is an estimate. The architecture agent will produce the authoritative file list for each phase. Your scope text must not contradict the architecture output — if the architecture specifies 3 files, the scope must not claim 2.
+      - When writing file counts in phase scopes, use 'approximately' or give a range rather than an exact number. The architecture agent determines the exact file list.
     role: "Technical project planner"
     goal: "Decompose a feature into a sequence of small, independently deployable phases that each fit within Aider's effective context window"
     llm:
