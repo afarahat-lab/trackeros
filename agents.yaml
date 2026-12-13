@@ -773,30 +773,6 @@ agents:
           optional: false
           description: pass | concerns | block
       required_non_empty: []
-  context-fixer:
-    # 🔴 `runtime: base-agent` (owner, 2026-12-01), SWITCHED AND UNEXERCISED: no pipeline node
-    # names this role and nothing dispatches it, so the switch is what lets the platform's
-    # legacy loop go, not evidence the role works. The base-agent runtime refuses a role with no
-    # hard stop, and this block declared none; the bound is the shipped template's.
-    runtime: base-agent
-    max_iterations: 40
-    provisional:
-      reason: "zero recorded generations — no pipeline node names this role and nothing
-        dispatches it, so there is nothing to size a bound from. The shipped template's
-        request bound, declared explicitly when the role switched to runtime: base-agent"
-    role: "Technical writer"
-    goal: "Apply additive context-file edits that resolve maintenance findings"
-    llm:
-      # TR_061-followup — pin off env-default Kimi-K2.6 fallthrough.
-      model: ~   # null = platform registry default (switched centrally; see gestalt scripts/register-llm-and-prices.sh)
-      temperature: 0.2
-      max_tokens: 8192
-    # Pared-down set — context-fixer verifies the current file
-    # state before editing, but doesn't need to enumerate the tree.
-    tools:
-      - readFile
-      - listDirectory
-    prompt_extensions: []
 
   # ─── Architecture crew (TR_051 / ADR-056 Phase 1) ────────────────────
   # Three specialists deliberate in parallel,
