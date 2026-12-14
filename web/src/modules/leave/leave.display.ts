@@ -20,3 +20,30 @@ export function displayLeaveStatus(
 ): LeaveStatus {
   return reversed ? LeaveStatus.CANCELLED : status;
 }
+
+/**
+ * The ONE human-readable label for each displayed status, keyed by the raw
+ * `LeaveStatus` enum. A `Record` over the enum makes totality a compile-time
+ * property: adding a sixth status fails to compile here instead of rendering a
+ * raw enum value on screen.
+ *
+ * Presentation wording only — never persisted, never on the wire, and it feeds
+ * no logic. `leaveStatusLabel` takes the DISPLAYED status (the result of
+ * `displayLeaveStatus`), never a `(status, reversed)` pair, so the reversal
+ * rule keeps exactly one home.
+ */
+export const LeaveStatusLabel: Record<LeaveStatus, string> = {
+  [LeaveStatus.DRAFT]: 'Draft',
+  [LeaveStatus.SUBMITTED]: 'Submitted',
+  [LeaveStatus.APPROVED]: 'Approved',
+  [LeaveStatus.REJECTED]: 'Rejected',
+  [LeaveStatus.CANCELLED]: 'Cancelled',
+};
+
+/**
+ * Pure, total accessor over `LeaveStatusLabel`: deterministic, no error path,
+ * no runtime fallback — the mapping's exhaustiveness is the guarantee.
+ */
+export function leaveStatusLabel(status: LeaveStatus): string {
+  return LeaveStatusLabel[status];
+}
