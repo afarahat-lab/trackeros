@@ -1,0 +1,70 @@
+{
+  "dependencyMap": [
+    {
+      "source": "web-leave",
+      "target": "web-shared-types"
+    },
+    {
+      "source": "web-presentation-pages",
+      "target": "web-leave"
+    },
+    {
+      "source": "web-presentation-pages",
+      "target": "web-shared-types"
+    }
+  ],
+  "modules": [
+    {
+      "name": "web-shared-types",
+      "path": "web/src/shared/types/",
+      "owns": [
+        "LeaveStatus enum (DRAFT | SUBMITTED | APPROVED | REJECTED | CANCELLED) — UNCHANGED; the shared home for the enum the new label map is total over",
+        "LeaveRequestView / LeaveRequestListItem wire projections — UNCHANGED (status stays the STORED enum; `reversed` stays read-only projection data)"
+      ]
+    },
+    {
+      "name": "web-leave",
+      "path": "web/src/modules/leave/",
+      "owns": [
+        "leave.display.ts — the ONE home for status display: existing `displayLeaveStatus(status, reversed)` (unchanged) plus NEW `leaveStatusLabel(status)`, a total label map over LeaveStatus backed by a module-private exhaustive `LEAVE_STATUS_LABELS: Record<LeaveStatus, string>` (DRAFT→'Draft', SUBMITTED→'Submitted', APPROVED→'Approved', REJECTED→'Rejected', CANCELLED→'Cancelled'); the record is never exported — the function is the only label surface",
+        "index.ts barrel — re-exports `leaveStatusLabel` beside `displayLeaveStatus` so pages import through the module's public entry point only",
+        "leave.display.test.ts — NEW unit test covering all five LeaveStatus values plus the reversed composition (displayLeaveStatus applied first, its result labelled → 'Cancelled'); matches the existing leave.actions.test.ts co-location precedent"
+      ]
+    },
+    {
+      "name": "web-presentation-pages",
+      "path": "web/src/presentation/pages/",
+      "owns": [
+        "LeaveListPage.tsx + LeaveListPage.test.tsx — renders `leaveStatusLabel(displayLeaveStatus(request.status, request.reversed))`; a reversed row shows 'Cancelled'; existing tests updated to assert labels",
+        "ApprovalsPage.tsx + ApprovalsPage.test.tsx — queue rows and decided rows both render through the same composition; no label spelled in the page",
+        "LeaveDetailPage.tsx + LeaveDetailPage.test.tsx — labels the STORED status (`leaveStatusLabel(request.status)`); no reversal information exists on this page (GET /leaves/:id carries no `reversed` and stays unchanged)"
+      ]
+    }
+  ],
+  "openQuestions": [],
+  "recommendedPhases": [
+    {
+      "title": "Leave status label map + leave list renders labels",
+      "rationale": "Dependency order: the single mapping must exist and be proved before any page renders through it. Delivers (1) `leaveStatusLabel` beside `displayLeaveStatus` in `web/src/modules/leave/leave.display.ts` — total over LeaveStatus, backed by a private exhaustive Record, the record never exported; (2) the barrel re-export in `web/src/modules/leave/index.ts`; (3) NEW `web/src/modules/leave/leave.display.test.ts` covering all five values plus the reversed composition (displayLeaveStatus first, result labelled → 'Cancelled'), matching the `leave.actions.test.ts` precedent; (4–5) `LeaveListPage.tsx` + its test — the surface whose Done criterion is \"a reversed request shows 'Cancelled'\". Exactly 5 files, at the per-phase cap. Pages still rendering raw enums until their phase lands is a safe intermediate state (no breakage, purely unfinished presentation).",
+      "estimated_files": 5
+    },
+    {
+      "title": "Approvals and detail pages render labels",
+      "rationale": "Bound forcing this phase: the stated at-most-5-files-per-phase cap — the feature touches 9 files in total, so one phase cannot hold them (owner, 2026-12-06). Consumes Phase 1's barrel export; no new dependency edges. Delivers the remaining two render surfaces and their updated tests: (1–2) `ApprovalsPage.tsx` + test — queue rows `leaveStatusLabel(displayLeaveStatus(item.status, item.reversed))` and decided rows `leaveStatusLabel(displayLeaveStatus(view.status, false))`; (3–4) `LeaveDetailPage.tsx` + test — `leaveStatusLabel(request.status)`, labelling the STORED status because `GET /leaves/:id` carries no `reversed` and stays unchanged. No page spells a label itself; no API, stored status, or `?status=` filter changes.",
+      "estimated_files": 4
+    }
+  ],
+  "services": [
+    {
+      "name": "web-leave status display surface (exported module functions — no interface layer; the project's pure helpers are barrel-exported functions, not services)",
+      "path": "web/src/modules/leave/leave.display.ts",
+      "methods": [
+        "leaveStatusLabel(status)",
+        "displayLeaveStatus(status, reversed) — existing, unchanged"
+      ]
+    }
+  ],
+  "app_notes": "Application slice for m1214 #14 — a web-presentation-only change; no API, stored status, or `?status=` filter changes.\n\nMODULES (existing boundaries, using the architecture's web-root vocabulary; no new module directories):\n- web-shared-types (web/src/shared/types/) — LeaveStatus stays here, unchanged. Mechanical placement: it is a pure enum (no owned behavior) used by more than one module, so it belongs in the web root's declared shared-types location — it is already there and is neither moved nor duplicated. LeaveRequestView/LeaveRequestListItem are unchanged; `status` remains the STORED enum and `reversed` remains read-only projection data.\n- web-leave (web/src/modules/leave/) — owns the ONE label home: `leaveStatusLabel(status)` in leave.display.ts beside the existing `displayLeaveStatus(status, reversed)` (unchanged), re-exported through the module barrel index.ts. The map is total over LeaveStatus (private exhaustive `Record<LeaveStatus, string>`; the record is never exported — pages render through the function). Placement check: the label map is behavior (a total derivation), and the feature explicitly requires it to live in the web leave module beside displayLeaveStatus — consistent with the established displayLeaveStatus precedent, so it is NOT promoted to shared-types and NOT given its own module. New leave.display.test.ts covers all five values plus the reversed composition; this matches the existing leave.actions.test.ts co-location precedent (the older displayLeaveStatus tests live in leave.service.test.ts and may be co-located as tidy-up without changing any contract).\n- web-presentation-pages (web/src/presentation/pages/) — owns the three render surfaces and their tests. Every status renders as `leaveStatusLabel(displayLeaveStatus(...))`; no page spells a label. LeaveListPage: reversed row → \"Cancelled\". ApprovalsPage: queue rows and decided rows both go through the same composition. LeaveDetailPage: labels the STORED status.\n\nRECORDED CONSEQUENCE (feature-decided, not an open question): the detail page shows \"Approved\" for an original row whose request was later reversed, because GET /leaves/:id carries no `reversed` and stays unchanged; the list shows the reversal row as \"Cancelled\". Do not \"fix\" this by deriving reversal state client-side — GP-008 wire honesty forbids inferring the pairing.\n\nSERVICE SURFACE: no interface layer invented. The project's pure helpers are barrel-exported functions (displayLeaveStatus, getAvailableLeaveActions, formatUtcDate), so the new public surface is recorded as the exported function `leaveStatusLabel(status)` alongside the existing `displayLeaveStatus(status, reversed)`. ILeaveService and IApprovalsService are untouched — no service interface changes.\n\nDEPENDENCY MAP: three edges, ALL pre-existing — web-leave → web-shared-types; web-presentation-pages → web-leave; web-presentation-pages → web-shared-types. The feature adds zero new edges: the pages already import through the web-leave barrel, which is exactly where the mapping lives. Verified acyclic and inward-only: web-shared-types (leaf) ← web-leave ← web-presentation-pages.\n\nPHASES: two, forced by the stated at-most-5-files-per-phase bound (9 files touched total). Phase 1 (5 files): the mapping, its barrel export, its exhaustive unit test, and LeaveListPage + test — dependency-ordered, and delivers the \"reversed shows Cancelled\" Done criterion. Phase 2 (4 files): ApprovalsPage + test and LeaveDetailPage + test, consuming Phase 1's export.\n\nOPEN QUESTIONS: none. The labels, the totality requirement, and the composition order (display rule first, its result labelled) are fully specified by the feature; nothing is silently baked into one method.\n\nGP sweep: GP-001/002/007 n/a (no DB access, no state change, no new identifiers); GP-003 n/a (no new input surface — the function is total over a closed enum); GP-004 n/a; GP-005 gating unchanged (no new role decisions); GP-006 the function is total and throw-free; GP-008 respected — display-only projection, the stored status is never relabelled and `?status=` still filters the stored enum.",
+  "auth_contract": "EMPTY — no new API surface and no new role-gated access. The three pages keep their existing gating (RequireAuth on the leave routes; RequireAuth + RequireApprover on /approvals); rendering a human-readable label instead of a raw enum changes no authorization decision, adds no endpoint, and reads no new identity data. Same intentional-emptiness precedent as the dashboard-balances feature.",
+  "error_response_contract": "EMPTY — no new request-handling surface. Existing page error handling is unchanged (role=\"alert\" divs surfacing ApiError messages verbatim). leaveStatusLabel is a total function over the closed LeaveStatus enum backed by an exhaustive Record: it has no failure mode, throws nothing, and introduces no new error shape. API responses, the stored status, and the ?status= filter are untouched."
+}
