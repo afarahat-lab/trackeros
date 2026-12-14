@@ -53,6 +53,12 @@ module's display file (`web/src/modules/leave/leave.display.ts`) beside `display
 - For a possibly-reversed row, compose:
   `leaveStatusLabel(displayLeaveStatus(status, reversed))`. The row's `status` remains the STORED
   status (GP-008); the label is computed at render time and never written back into the value.
+- Whether a row composes depends on the view shape, not the page: `LeaveRequestListItem` (leave
+  list rows) and `ApprovalsQueueItem` (pending-decisions queue rows) carry a `reversed` input, so
+  those rows compose; `LeaveRequestView` deliberately does not, so a consumer of a bare
+  `LeaveRequestView` (the leave detail page, a decided queue row) labels the STORED status
+  verbatim and a reversed original shows 'Approved' there. `reversesRequestId` is reversal
+  provenance (GP-008), never a display input, and GET /leaves/:id stays unchanged.
 
 ### LeaveRequest
 
