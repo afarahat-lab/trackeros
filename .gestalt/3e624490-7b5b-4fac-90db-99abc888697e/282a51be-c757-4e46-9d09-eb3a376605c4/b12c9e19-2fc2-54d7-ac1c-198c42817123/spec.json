@@ -1,0 +1,128 @@
+{
+  "successCriteria": [
+    {
+      "description": "A new `leaveStatusLabel(status: LeaveStatus): string` exists in the web leave module's display file and returns exactly 'Draft', 'Submitted', 'Approved', 'Rejected', 'Cancelled' for DRAFT, SUBMITTED, APPROVED, REJECTED, CANCELLED respectively. A new colocated Vitest unit test (web/src/modules/leave/leave.display.test.ts) asserts all five labels AND the reversed composition `leaveStatusLabel(displayLeaveStatus(status, true)) === 'Cancelled'` for EVERY value of `LeaveStatus` (totality loop over the enum).",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The label mapping is a single Record<LeaveStatus, string> with NO runtime fallback (no `??`, no default branch): omitting a key for any LeaveStatus value is a compile error, so `tsc --noEmit` on the web root fails if the enum and the map drift apart. The function has no error path — it is total over the enum by construction.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "`leaveStatusLabel` is exported from the web leave module's public entry point (web/src/modules/leave/index.ts) beside the existing `displayLeaveStatus` export, and LeaveListPage imports it from that barrel only — no page imports from the module's internals, and no page-local label text exists.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The leave list page renders the composed label `leaveStatusLabel(displayLeaveStatus(request.status, request.reversed))`: the updated page test asserts a reversed row (stored APPROVED, `reversed: true`) displays 'Cancelled' and NOT 'Approved'; a non-reversed REJECTED row displays 'Rejected'; an in-place CANCELLED row displays 'Cancelled'. No assertion in the page test expects raw enum text for a rendered status anymore.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "No regression: `displayLeaveStatus`'s behaviour and signature are unchanged (its existing tests in web/src/modules/leave/leave.service.test.ts pass untouched), the page test's `buildLeaveService`/`buildListItem`/`renderPage` helpers are unchanged, `web/src/shared/types/index.ts` is byte-unchanged, and the web typecheck plus the full web Vitest suite pass.",
+      "testable": true,
+      "layer": "integration"
+    }
+  ],
+  "constraints": [
+    "LeaveStatus is FROZEN at exactly its five current values (DRAFT, SUBMITTED, APPROVED, REJECTED, CANCELLED): no value added, removed, or renamed, and web/src/shared/types/index.ts is consumed unchanged — the enum is the input domain of the label map, not something this phase edits.",
+    "The label mapping is presentation-only: it never appears in an API payload, is never persisted, never feeds the `?status=` filter, and never rewrites a stored status — `reversed` stays a read-only projection input and the row's `status` remains the STORED status (GP-008 wire honesty).",
+    "Exactly ONE label map exists in the codebase, in the web leave module's display file: no page-local label text, no duplicate or shadow mapping in any page or test helper, and pages import display functions only through the web leave module's public entry point (module boundary rule 1) — never from leave.display.ts directly.",
+    "`leaveStatusLabel` is a stateless, pure, deterministic display projection: no side effects, no mutation, no I/O, no network, no logging, and no runtime fallback for an unmapped value — totality is enforced by the type system, not by a default string.",
+    "Web tests use Vitest, colocated with the source (jsdom + @testing-library setup already configured in web/vite.config.ts); no new dependency is added to web/package.json, and the existing page-test helpers (`buildLeaveService`, `buildListItem`, `renderPage`) are reused unchanged rather than duplicated."
+  ],
+  "outOfScope": [
+    "Phase 2 surfaces: LeaveDetailPage.tsx/.test.tsx and ApprovalsPage.tsx/.test.tsx are untouched this phase — they adopt the label in the next phase; this phase only guarantees the export exists for them.",
+    "No API, backend, or data change of any kind: no endpoint, response shape, stored status, or `?status=` filter change; web/src/shared/types/index.ts is not edited; no migration, repository, or service (API-side) file is touched.",
+    "No re-homing or rewriting of the existing `displayLeaveStatus` tests in web/src/modules/leave/leave.service.test.ts — they stay in place, unchanged; the new test file covers only `leaveStatusLabel` and the composition.",
+    "No i18n/localization infrastructure, no new npm dependencies, and no changes to pages that render no leave status (DashboardPage, LoginPage, RequestLeavePage) or to any shared component, guard, or infrastructure module."
+  ],
+  "ambiguities": [],
+  "entityInvariants": [
+    {
+      "entity": "LeaveStatus",
+      "mustExistOrExtend": true,
+      "invariant": "The canonical leave-request status enum, home web/src/shared/types/index.ts, remains exactly five values (DRAFT, SUBMITTED, APPROVED, REJECTED, CANCELLED) — unchanged by this phase. It stays the value stored on a leave request, carried verbatim in every API response, and the only value the `?status=` filter accepts; this phase merely makes it the input domain of the new label mapping."
+    },
+    {
+      "entity": "LeaveStatusLabel",
+      "mustExistOrExtend": true,
+      "invariant": "The ONE canonical human-readable label mapping for LeaveStatus: a single Record<LeaveStatus, string> with exactly one entry per enum value (DRAFT→'Draft', SUBMITTED→'Submitted', APPROVED→'Approved', REJECTED→'Rejected', CANCELLED→'Cancelled'), typed so a missing key is a compile error. It is a stateless pure display projection — total over LeaveStatus, owns no state beyond the mapping, mutates nothing, never appears in an API payload, and never feeds the `?status=` filter. Home: web/src/modules/leave/leave.display.ts beside displayLeaveStatus; consumed only through the module's public entry point."
+    },
+    {
+      "entity": "LeaveRequestListItem",
+      "mustExistOrExtend": true,
+      "invariant": "Shape unchanged — no field added, removed, or retyped. `status` remains the STORED status (GP-008): the reversed→CANCELLED projection is applied only at render time via the composition and is never written back into the value; `reversed` remains read-only projection data used solely as the composition input for labelling; `reversedAt` and `employeeName` untouched."
+    }
+  ],
+  "interfaceConstraints": [
+    {
+      "operation": "leaveStatusLabel(status: LeaveStatus): string — pure display projection in the web leave module",
+      "authRule": "None — client-side pure function over an already-fetched value; no network call, no session, no RBAC surface.",
+      "idempotent": true,
+      "errorSemantics": "Total over LeaveStatus with no error path and no runtime fallback: an unmapped enum value is a compile error (tsc --noEmit fails), never a thrown error or a default label at runtime."
+    },
+    {
+      "operation": "Web leave module public entry point exports leaveStatusLabel beside displayLeaveStatus",
+      "authRule": "N/A — module barrel export, not an endpoint. The barrel is the ONLY path pages may import either display function from (module boundary rule 1); no new interface gains a method and no existing export changes shape.",
+      "idempotent": true,
+      "errorSemantics": "N/A — re-export of a total pure function; no error semantics introduced."
+    }
+  ],
+  "consistencyRequirements": [
+    {
+      "requirement": "Reuse the existing `LeaveStatus` enum (and `LeaveRequestListItem`) from the shared web types — import from '../../shared/types/index' exactly as leave.display.ts already does; do NOT re-declare, shadow, or duplicate the enum or any status string literal union for the map's key type.",
+      "referencePath": "web/src/shared/types/index.ts"
+    },
+    {
+      "requirement": "Place `leaveStatusLabel` beside `displayLeaveStatus` in the same display file and follow its established pattern: pure exported function, `LeaveStatus` imported from the shared types barrel, doc comment stating it is the ONE home for the rule and presentation-only. `displayLeaveStatus` itself must remain byte-for-byte unchanged in behaviour and signature.",
+      "referencePath": "web/src/modules/leave/leave.display.ts"
+    },
+    {
+      "requirement": "Add the new export to the existing module barrel in the same style as the current `displayLeaveStatus` re-export line — one added export, no restructuring of the barrel, no change to the existing exports (ILeaveService, LeaveService, canApproveLeave, getAvailableLeaveActions, validateLeaveRequestInput, IBalanceService, BalanceService).",
+      "referencePath": "web/src/modules/leave/index.ts"
+    },
+    {
+      "requirement": "Follow the existing colocated Vitest idioms: the new unit test mirrors the totality-loop pattern already used for `displayLeaveStatus` (iterate `Object.values(LeaveStatus)`), and the updated page test keeps its existing `buildLeaveService`/`buildListItem`/`renderPage` helpers and @testing-library assertions, changing only the expected status text from enum values to labels.",
+      "referencePath": "web/src/presentation/pages/LeaveListPage.test.tsx"
+    },
+    {
+      "requirement": "Match the reconciled architecture's `LeaveStatusLabel` entity exactly: mapping type, the five exact label strings, home file, barrel-only consumption, and the presentation-only rule. Also honour its `LeaveRequestListItem`/`LeaveRequestView` rulings — `reversed` is the composition input on the list page, and no `reversed` inference from `reversesRequestId` anywhere.",
+      "referencePath": ".gestalt/3e624490-7b5b-4fac-90db-99abc888697e/architecture/reconciled.json"
+    }
+  ],
+  "integrationPoints": [
+    {
+      "target": "web/src/shared/types/index.ts (LeaveStatus, LeaveRequestListItem)",
+      "why": "The frozen enum is the label map's input domain and `LeaveRequestListItem.reversed` is the composition input the list page passes; both are consumed unchanged — this phase must not edit the file."
+    },
+    {
+      "target": "web/src/modules/leave/index.ts (module barrel)",
+      "why": "The export surface through which `leaveStatusLabel` reaches pages and through which Phase 2 (LeaveDetailPage, ApprovalsPage) will consume it; the only sanctioned import path for display functions per the module boundary rule."
+    },
+    {
+      "target": "web/src/presentation/pages/LeaveListPage.tsx + LeaveListPage.test.tsx",
+      "why": "The adoption site for this phase: the render switches to the composed label and the test assertions flip from enum text to labels, proving the mapping where `reversed` actually varies."
+    },
+    {
+      "target": "web/src/modules/leave/leave.service.test.ts (existing displayLeaveStatus tests)",
+      "why": "Guard against regression: its displayLeaveStatus describe block stays where it is and must still pass — the new leave.display.test.ts covers leaveStatusLabel, it does not re-home or duplicate these tests."
+    }
+  ],
+  "scope": {
+    "affectedDomains": [
+      "web-leave (display projection)",
+      "web-presentation-pages (leave list)",
+      "web-shared-types (consumed unchanged)"
+    ],
+    "affectedLayers": [
+      "web module/display layer",
+      "web presentation layer",
+      "web unit/component tests (Vitest)"
+    ],
+    "isBreakingChange": false,
+    "estimatedComplexity": "small"
+  }
+}
