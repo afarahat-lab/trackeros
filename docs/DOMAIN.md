@@ -24,6 +24,8 @@ Represents a leave record managed by the `leave` module, including leave request
 | REJECTED | Leave request has been rejected |
 | CANCELLED | Leave request has been cancelled |
 
+**Display labels (web)** — every web surface renders a status through ONE canonical label mapping, `labelLeaveStatus` in `web/src/modules/leave/leave.display.ts`, exported through the leave module's `index.ts` (pages import it only from that entry, never from `leave.display.ts` directly): DRAFT → "Draft", SUBMITTED → "Submitted", APPROVED → "Approved", REJECTED → "Rejected", CANCELLED → "Cancelled". It labels the RESULT of the reversal projection — callers compose `labelLeaveStatus(displayLeaveStatus(status, reversed))`, display first, label second — so a reversed row reads "Cancelled" even though its stored status is APPROVED. The mapping is total over all five values, pure and render-time only: a label is never persisted, never added to a wire type, and the `?status=` filter keeps matching the stored enum values above, not the labels.
+
 ### LeaveRequest
 
 | Field | Type | Required |
