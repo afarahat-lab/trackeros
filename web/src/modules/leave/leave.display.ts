@@ -20,3 +20,24 @@ export function displayLeaveStatus(
 ): LeaveStatus {
   return reversed ? LeaveStatus.CANCELLED : status;
 }
+
+/**
+ * The ONE home for the human-readable label of a `LeaveStatus`.
+ *
+ * A total, pure mapping backed by an exhaustive `Record<LeaveStatus, string>`:
+ * adding or removing a `LeaveStatus` member without a corresponding entry is a
+ * compile error, not a runtime gap. It never throws and never returns undefined;
+ * the display composition `leaveStatusLabel(displayLeaveStatus(status, reversed))`
+ * is how a rendered row is labelled (a reversed row reads 'Cancelled').
+ */
+const LEAVE_STATUS_LABELS: Record<LeaveStatus, string> = {
+  [LeaveStatus.DRAFT]: 'Draft',
+  [LeaveStatus.SUBMITTED]: 'Submitted',
+  [LeaveStatus.APPROVED]: 'Approved',
+  [LeaveStatus.REJECTED]: 'Rejected',
+  [LeaveStatus.CANCELLED]: 'Cancelled',
+};
+
+export function leaveStatusLabel(status: LeaveStatus): string {
+  return LEAVE_STATUS_LABELS[status];
+}
