@@ -1303,6 +1303,8 @@ agents:
     - docs/GOLDEN_PRINCIPLES.md
 
   chief-architect-agent:
+    token_budget: 1250000
+    token_budget_basis: weighted
     # 🔴 REQUIRED, and this role is the reason the platform check was widened (gestalt #544,
     # 2026-11-19). It runs `runtime: base-agent` in APPEND mode — its profile comes from the
     # `architecture_reconciled` CONTRACT, not from a `schema:` block here — and the platform's
@@ -1391,6 +1393,7 @@ agents:
       - readFile   # §config-migration — explicit platform grant
       - listDirectory
       - searchFiles
+      - spawnSubAgent
     prompt_extensions:
       - When your output is a collection of items, produce them one at a time — commit each item as you finish it, reason in free text between items, and signal completion when none remain. Never emit the entire collection in a single response.
       - You receive three specialist designs. Your job is to reconcile them, not regenerate them.
