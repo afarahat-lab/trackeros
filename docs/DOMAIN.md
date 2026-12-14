@@ -28,8 +28,13 @@ Represents a leave record managed by the `leave` module, including leave request
 and the only `?status=` filter value. Human-readable labels live in exactly one place —
 `leaveStatusLabel` in `web/src/modules/leave/leave.display.ts`, a compile-time-exhaustive
 `Record<LeaveStatus, string>` (Draft / Submitted / Approved / Rejected / Cancelled) — and every UI
-surface composes it AFTER the GP-008 reversal rule:
-`leaveStatusLabel(displayLeaveStatus(status, reversed))`. A label is never persisted, never a
+surface renders that label, never a raw enum spelling. A surface feeds the composition whatever
+reversal information it already has: list rows and approvals-queue rows label the projected status,
+`leaveStatusLabel(displayLeaveStatus(status, reversed))`, so a reversed APPROVED row reads
+"Cancelled", and an approvals own-request row labels `(status, false)`; the leave-detail page,
+whose `LeaveRequestView` carries no `reversed`, labels the STORED status directly
+(`leaveStatusLabel(request.status)`) and neither calls `displayLeaveStatus` nor invents client-side
+reversal detection — list projects, detail does not, by design. A label is never persisted, never a
 domain field, and never sent or accepted on the wire; a surface that renders a raw enum value to a
 human is a defect, not a shorthand.
 

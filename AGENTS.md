@@ -133,13 +133,18 @@ services that already own them.
 The one home for the `LeaveStatus` → display-text mapping is `leaveStatusLabel` in
 `web/src/modules/leave/leave.display.ts`, reached through the module index like anything else in
 `leave`. It is a `Record<LeaveStatus, string>`, so adding an enum value without a label is a
-compile error — there is no runtime fallback for a surface to hide behind. Surfaces compose it
-AFTER the GP-008 reversal rule, `leaveStatusLabel(displayLeaveStatus(status, reversed))`, so a
-reversed APPROVED row reads "Cancelled" and no surface ever spells "APPROVED" at a human.
+compile error — there is no runtime fallback for a surface to hide behind. A surface with reversal
+information composes it AFTER the GP-008 reversal rule,
+`leaveStatusLabel(displayLeaveStatus(status, reversed))` — list rows and approvals-queue rows over
+the row's own `reversed`, approvals own-request rows over `false` — so a reversed APPROVED row
+reads "Cancelled". The leave-detail page has no reversal information (`LeaveRequestView` carries
+no `reversed`): it labels the STORED status directly, `leaveStatusLabel(request.status)`, and must
+NOT call `displayLeaveStatus` or derive a reversed flag client-side. No surface ever spells
+"APPROVED" at a human.
 
 Labels are display-only: never persisted, never a wire value, never the `?status=` filter value —
 the row's stored `status` stays the enum value (GP-008). A surface that inlines its own mapping or
-renders `request.status` directly is duplicating this rule; import the label function instead.
+renders a raw status value to a human is duplicating this rule; import the label function instead.
 
 ## What agents must never do
 
