@@ -1,4 +1,5 @@
 {
+  "memory": {"rulingContext": true},
   "name": "trackeros",
   "version": "0.1.0",
   "tier": "tier1",
