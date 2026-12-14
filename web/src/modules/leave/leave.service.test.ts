@@ -12,7 +12,10 @@ import type {
   LeaveRequestView,
 } from '../../shared/types/index';
 import { getAvailableLeaveActions } from './leave.actions';
-import { displayLeaveStatus } from './leave.display';
+import {
+  displayLeaveStatus,
+  formatLeaveStatusLabel,
+} from './leave.display';
 import { LeaveService } from './leave.service';
 import { validateLeaveRequestInput } from './leave.validation';
 
@@ -380,5 +383,22 @@ describe('displayLeaveStatus', () => {
       expect(displayLeaveStatus(status, true)).toBe(LeaveStatus.CANCELLED);
       expect(displayLeaveStatus(status, false)).toBe(status);
     }
+  });
+
+  it('formats every LeaveStatus value with its canonical label', () => {
+    expect(formatLeaveStatusLabel(LeaveStatus.DRAFT)).toBe('Draft');
+    expect(formatLeaveStatusLabel(LeaveStatus.SUBMITTED)).toBe('Submitted');
+    expect(formatLeaveStatusLabel(LeaveStatus.APPROVED)).toBe('Approved');
+    expect(formatLeaveStatusLabel(LeaveStatus.REJECTED)).toBe('Rejected');
+    expect(formatLeaveStatusLabel(LeaveStatus.CANCELLED)).toBe('Cancelled');
+  });
+
+  it('composes with the reversed projection to label a reversed request as Cancelled', () => {
+    expect(formatLeaveStatusLabel(displayLeaveStatus(LeaveStatus.APPROVED, true))).toBe(
+      'Cancelled',
+    );
+    expect(
+      formatLeaveStatusLabel(displayLeaveStatus(LeaveStatus.APPROVED, false)),
+    ).toBe('Approved');
   });
 });
