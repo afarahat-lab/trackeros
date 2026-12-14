@@ -77,6 +77,7 @@ user projects use whatever stack matches their description.
 3. Every state-changing operation produces an audit record (GP-001)
 4. RBAC enforced at middleware, never inline (GP-002)
 5. Transactions: the SERVICE owns the unit of work, the DATA-ACCESS layer opens it
+6. No surface renders a raw status enum value to a human — display text goes through `leaveStatusLabel` in the leave module
 
 ### 5 — transaction boundaries (decided 2026-08-30)
 
@@ -126,6 +127,19 @@ reasons unrelated to leave requests.
 
 Introducing a unit of work moves no invariant: negative guards and authorization stay in the
 services that already own them.
+
+### 6 — status labels are display-only (decided 2026-12-04)
+
+The one home for the `LeaveStatus` → display-text mapping is `leaveStatusLabel` in
+`web/src/modules/leave/leave.display.ts`, reached through the module index like anything else in
+`leave`. It is a `Record<LeaveStatus, string>`, so adding an enum value without a label is a
+compile error — there is no runtime fallback for a surface to hide behind. Surfaces compose it
+AFTER the GP-008 reversal rule, `leaveStatusLabel(displayLeaveStatus(status, reversed))`, so a
+reversed APPROVED row reads "Cancelled" and no surface ever spells "APPROVED" at a human.
+
+Labels are display-only: never persisted, never a wire value, never the `?status=` filter value —
+the row's stored `status` stays the enum value (GP-008). A surface that inlines its own mapping or
+renders `request.status` directly is duplicating this rule; import the label function instead.
 
 ## What agents must never do
 

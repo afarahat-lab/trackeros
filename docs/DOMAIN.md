@@ -24,6 +24,15 @@ Represents a leave record managed by the `leave` module, including leave request
 | REJECTED | Leave request has been rejected |
 | CANCELLED | Leave request has been cancelled |
 
+**Display text is presentation-only.** The enum value is the only stored form, the only wire form,
+and the only `?status=` filter value. Human-readable labels live in exactly one place —
+`leaveStatusLabel` in `web/src/modules/leave/leave.display.ts`, a compile-time-exhaustive
+`Record<LeaveStatus, string>` (Draft / Submitted / Approved / Rejected / Cancelled) — and every UI
+surface composes it AFTER the GP-008 reversal rule:
+`leaveStatusLabel(displayLeaveStatus(status, reversed))`. A label is never persisted, never a
+domain field, and never sent or accepted on the wire; a surface that renders a raw enum value to a
+human is a defect, not a shorthand.
+
 ### LeaveRequest
 
 | Field | Type | Required |
