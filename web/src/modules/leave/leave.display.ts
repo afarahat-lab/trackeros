@@ -20,3 +20,26 @@ export function displayLeaveStatus(
 ): LeaveStatus {
   return reversed ? LeaveStatus.CANCELLED : status;
 }
+
+/**
+ * Human-readable labels for a `LeaveStatus` value. The exhaustive
+ * `Record<LeaveStatus, string>` makes the mapping total at compile time: an
+ * enum value without a label is a type error, so `leaveStatusLabel` never
+ * falls back and never returns undefined.
+ *
+ * This relabels the status it is given and nothing more — it applies no
+ * reversal rule. Surfaces that carry a `reversed` flag project through
+ * `displayLeaveStatus` first and label the result; surfaces that show the
+ * STORED status (the detail page) label it directly.
+ */
+const LEAVE_STATUS_LABELS: Record<LeaveStatus, string> = {
+  [LeaveStatus.DRAFT]: 'Draft',
+  [LeaveStatus.SUBMITTED]: 'Submitted',
+  [LeaveStatus.APPROVED]: 'Approved',
+  [LeaveStatus.REJECTED]: 'Rejected',
+  [LeaveStatus.CANCELLED]: 'Cancelled',
+};
+
+export function leaveStatusLabel(status: LeaveStatus): string {
+  return LEAVE_STATUS_LABELS[status];
+}
