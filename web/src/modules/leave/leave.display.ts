@@ -20,3 +20,32 @@ export function displayLeaveStatus(
 ): LeaveStatus {
   return reversed ? LeaveStatus.CANCELLED : status;
 }
+
+/**
+ * The human-readable label for every `LeaveStatus` value.
+ *
+ * The ONE home for leave-status wording, beside the projection above: a surface
+ * renders `leaveStatusLabel(displayLeaveStatus(status, reversed))`, so the
+ * projection decides WHICH status applies and this map decides WHAT it is
+ * called. Typed `Record<LeaveStatus, string>` so it is exhaustive over the
+ * enum — a future `LeaveStatus` member without a label is a compile-time
+ * error, never a silent raw-enum fallback.
+ *
+ * Pure presentation-domain mapping: no state, no I/O, never persisted, never
+ * crosses the API boundary.
+ */
+export const LEAVE_STATUS_LABELS: Record<LeaveStatus, string> = {
+  [LeaveStatus.DRAFT]: 'Draft',
+  [LeaveStatus.SUBMITTED]: 'Submitted',
+  [LeaveStatus.APPROVED]: 'Approved',
+  [LeaveStatus.REJECTED]: 'Rejected',
+  [LeaveStatus.CANCELLED]: 'Cancelled',
+};
+
+/**
+ * Label a leave status for display. Total over `LeaveStatus`: the backing map
+ * is exhaustive, so there is no undefined fallback and no error path.
+ */
+export function leaveStatusLabel(status: LeaveStatus): string {
+  return LEAVE_STATUS_LABELS[status];
+}
