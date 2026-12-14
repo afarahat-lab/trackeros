@@ -1,0 +1,82 @@
+{
+  "businessRules": [
+    {
+      "rule": "Exactly ONE label mapping for LeaveStatus exists in the web leave module — beside `displayLeaveStatus` in `web/src/modules/leave/leave.display.ts`, exported through the module's `index.ts` — and EVERY surface that renders a leave status renders through it: the leave list rows (LeaveListPage), the approvals queue rows AND the approvals decided rows (ApprovalsPage), and the leave detail status line (LeaveDetailPage). No page, component, or test fixture spells a status label itself; a second label table anywhere is a violation, exactly as a second copy of `displayLeaveStatus` would be.",
+      "scope": "broad",
+      "applies_to": "LeaveStatusLabel — every present or future web surface that renders a LeaveStatus value"
+    },
+    {
+      "rule": "The label mapping is TOTAL over `LeaveStatus`: exactly one label per enum value, declared exhaustively (a `Record<LeaveStatus, string>` or equivalent exhaustive switch) so that adding a sixth `LeaveStatus` value without a label is a COMPILE-TIME error, never a silent `undefined`/blank render. No runtime fallback, default, or `??` mask may stand in for a missing entry — a missing entry must fail the build, not render quietly.",
+      "scope": "broad",
+      "applies_to": "LeaveStatusLabel — the exhaustiveness of the mapping itself and any consumer that indexes it"
+    },
+    {
+      "rule": "The label strings are canonical and fixed: `DRAFT` → \"Draft\", `SUBMITTED` → \"Submitted\", `APPROVED` → \"Approved\", `REJECTED` → \"Rejected\", `CANCELLED` → \"Cancelled\". No call site may vary the casing, wording, or whitespace of a label, and no surface may render a status as its raw enum value (`SUBMITTED`, `APPROVED`, …) anymore — the raw enum remains only inside wire types, the stored row, and the `?status=` filter.",
+      "scope": "broad",
+      "applies_to": "LeaveStatusLabel — the exact rendered text on every page that shows a leave status"
+    },
+    {
+      "rule": "Composition order is fixed and identical at every render site: the label is applied to the DISPLAYED status, never directly to the stored one — `labelLeaveStatus(displayLeaveStatus(status, reversed))`. The existing reversal display rule is applied FIRST and its result is what gets labelled, so a reversed request renders \"Cancelled\" wherever the reversal flag is known (leave list rows, approvals queue rows). Where no reversal information exists (the leave detail page — `GET /leaves/:id` carries no `reversed` and stays unchanged), the STORED status is labelled, which is the same composition with `reversed = false`. No call site may label the raw stored status while another labels the displayed status: there is one composition, applied everywhere. Accepted consequence, decided by the feature: for a reversed request the list shows \"Cancelled\" while the detail page shows the original's stored \"Approved\" (and the reversal row's stored \"Cancelled\") — the detail page gains no reversal data in this feature.",
+      "scope": "broad",
+      "applies_to": "RenderedLeaveStatus — every render site that turns a leave row into visible text (LeaveListPage, ApprovalsPage queue and decided rows, LeaveDetailPage)"
+    },
+    {
+      "rule": "Labelling is a render-time, presentation-only projection: no API response changes, no stored `status` changes, and the `?status=` filter keeps filtering on the stored enum. The label is never written back into a view model or wire type, never sent to the API, never persisted, and never used as a filter or comparison value — status equality, action availability (`getAvailableLeaveActions`), and queue membership all keep operating on the raw `LeaveStatus` enum. This preserves GP-008 wire honesty exactly as the existing rule that `reversed` is read-only projection data.",
+      "scope": "broad",
+      "applies_to": "LeaveStatusLabel and RenderedLeaveStatus — the boundary between rendered text and the stored/wire LeaveStatus everywhere it is used"
+    }
+  ],
+  "domainEntities": [
+    {
+      "name": "LeaveStatusLabel",
+      "attributes": [
+        "DRAFT -> 'Draft'",
+        "SUBMITTED -> 'Submitted'",
+        "APPROVED -> 'Approved'",
+        "REJECTED -> 'Rejected'",
+        "CANCELLED -> 'Cancelled'",
+        "declared as an exhaustive Record<LeaveStatus, string> (one entry per enum value, compile-time total)",
+        "home: web/src/modules/leave/leave.display.ts, beside displayLeaveStatus; exported through web/src/modules/leave/index.ts"
+      ],
+      "purpose": "The single canonical mapping from every LeaveStatus enum value to its human-readable label for web rendering. It is a pure, total projection over LeaveStatus — it relabels nothing on the wire, mutates nothing, and is the ONE place a status label is spelled. Every page that renders a leave status renders through it; no page or component carries its own label text.",
+      "lifecycle_states": null
+    },
+    {
+      "name": "RenderedLeaveStatus",
+      "attributes": [
+        "status: LeaveStatus (input — the row's STORED status, never mutated)",
+        "reversed: boolean (input — the row's reversal flag where the read model carries it; absent on the single-read detail projection)",
+        "displayedStatus: LeaveStatus (intermediate — the output of displayLeaveStatus(status, reversed))",
+        "label: string (output — the human-readable text the page renders, from LeaveStatusLabel)"
+      ],
+      "purpose": "The composed presentation projection that defines what a page actually renders for a leave row's status: labelLeaveStatus(displayLeaveStatus(status, reversed)). It fixes the composition ORDER as a domain concept — the existing reversal display rule is applied FIRST, and its result is what gets labelled — so a reversed request renders 'Cancelled' wherever the reversal flag is known. Pure function of its inputs, computed at render time, never stored and never sent anywhere.",
+      "lifecycle_states": null
+    },
+    {
+      "name": "LeaveRequestView / LeaveRequestListItem (existing, unchanged)",
+      "attributes": [
+        "id: string",
+        "employeeId: string",
+        "leaveTypeCode: LeaveTypeCode",
+        "startDate / endDate (ISO strings on the wire)",
+        "requestedDays: number",
+        "reason: string | null",
+        "status: LeaveStatus — the STORED enum value, unchanged by this feature",
+        "approverId: string | null",
+        "approvalComment: string | null",
+        "submittedAt / decidedAt / cancelledAt: string | null",
+        "cancelledBy: string | null",
+        "reversesRequestId: string | null (GP-008 linkage)",
+        "ListItem only: employeeName: string | null, reversed: boolean, reversedAt: string | null — read-only projection data, never written back"
+      ],
+      "purpose": "The read-only wire projections the three pages consume. This feature changes NOTHING on them: `status` remains the raw stored LeaveStatus, `reversed` remains list-only projection data, and GET /leaves/:id still carries no `reversed` — which is why the detail page labels the stored status. The label exists only at render time, on top of these projections.",
+      "lifecycle_states": [
+        "none — read-only projections with no lifecycle of their own; the underlying LeaveRequest lifecycle is untouched: DRAFT | SUBMITTED | APPROVED | REJECTED | CANCELLED (no state added, removed, renamed, and no transition added)"
+      ]
+    }
+  ],
+  "openQuestions": [],
+  "domain_notes": "DOMAIN SLICE — Human-readable labels for every leave status (m1214 #14). Presentation-only feature: no persistence, no API, no new module dependency edge (web-presentation-pages -> web-leave already exists and is the only edge the label needs).\n\nENTITIES (3, all value objects / projections — no tables, no repositories):\n1. LeaveStatusLabel — the single canonical mapping LeaveStatus -> human-readable label, declared as an exhaustive Record<LeaveStatus, string>: DRAFT->\"Draft\", SUBMITTED->\"Submitted\", APPROVED->\"Approved\", REJECTED->\"Rejected\", CANCELLED->\"Cancelled\". Lives beside displayLeaveStatus in web/src/modules/leave/leave.display.ts, exported through the module index. Pure and total; no lifecycle.\n2. RenderedLeaveStatus — the composed projection that fixes WHAT a page renders and IN WHAT ORDER: labelLeaveStatus(displayLeaveStatus(status, reversed)). Inputs: status (stored LeaveStatus), reversed (boolean, absent on the detail read); intermediate: displayedStatus; output: label. Pure, render-time, never stored. No lifecycle.\n3. LeaveRequestView / LeaveRequestListItem — existing read-only wire projections, UNCHANGED. status stays the raw stored enum; reversed stays list-only projection data; GET /leaves/:id still carries no reversed.\n\nLIFECYCLE STATES INTRODUCED: NONE. No entity gains, loses, renames, or re-orders a state, and no transition is added or renamed. The existing LeaveRequest lifecycle stands exactly as recorded in ARCHITECTURE.md: DRAFT | SUBMITTED | APPROVED | REJECTED | CANCELLED (with GP-008 semantics: APPROVED terminal/immutable, reversal rows born CANCELLED and inert). LeaveBalance OPEN | CLOSED, LeavePolicy DRAFT | ACTIVE | SUPERSEDED, AuditLog RECORDED, Notification PENDING | SENT | READ | ARCHIVED, Employee ACTIVE | TERMINATED | ON_LEAVE — all untouched. LeaveStatusLabel and RenderedLeaveStatus are pure functions and deliberately carry no lifecycle; the chief architect should record \"no lifecycle states introduced by this feature\" rather than looking for new ones.\n\nBUSINESS RULES (5, all scope broad — each governs the concept everywhere it is used, so no BR-001-style narrow assertion):\n1. Single canonical mapping — one label table beside displayLeaveStatus, exported through the module index; every render site goes through it (list rows, approvals queue rows, approvals decided rows, detail status line); no page spells a label.\n2. Totality/exhaustiveness — exactly one label per enum value, compile-time enforced; a sixth LeaveStatus without a label must fail the build, never render blank; no runtime fallback may mask a missing entry.\n3. Canonical label strings — the five exact strings above; no call site varies casing or wording, and no surface renders the raw enum anymore.\n4. Composition order — the label is applied to the DISPLAYED status at every site: labelLeaveStatus(displayLeaveStatus(status, reversed)). A reversed request shows \"Cancelled\" wherever the reversal flag is known; the detail page, lacking reversal data, labels the stored status (the same composition with reversed = false). Accepted consequence, decided by the feature: for a reversed request the list shows \"Cancelled\" while the detail page shows the original's stored \"Approved\" — surfaced here explicitly so it is a recorded decision, not a silent inconsistency.\n5. Presentation-only boundary — the label never replaces the stored status in any wire type, filter, comparison, or persisted value; ?status= keeps filtering on the enum; action availability and queue membership keep using raw LeaveStatus. Preserves GP-008 wire honesty exactly as the existing \"reversed is read-only projection data\" rule.\n\nOPEN QUESTIONS: none. The feature spec decides every boundary semantics (exact strings, totality, composition order, detail-page behavior), so openQuestions is intentionally empty — inventing one would reopen a settled decision.\n\nGOLDEN PRINCIPLES: GP-002 not engaged (no state change, no audit row); GP-003 not engaged (no new inputs); GP-005 not engaged (no API surface); GP-008 preserved (label never substitutes for the stored status); GP-004/006/007 unaffected.\n\nDOMAIN ACCEPTANCE (testable): a unit test over the mapping covers all five values plus the reversed case (displayLeaveStatus then label -> \"Cancelled\"); each of the three pages' existing test asserts the label it now shows, including a reversed row on the list showing \"Cancelled\".",
+  "not_applicable_reason": null,
+  "not_applicable_evidence": null
+}

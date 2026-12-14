@@ -1,0 +1,70 @@
+# Human-readable labels for every leave status — Reconciled architecture (m1214 #14)
+
+_Reconciled from the domain, data and application slices. No symbol-name conflicts existed across the three: the domain slice's concept `LeaveStatusLabel` and the application slice's exported function `leaveStatusLabel` are one symbol at two layers, and the canonical public surface is the function. Stack compliance verified in all three slices — TypeScript, the React (Vite SPA) web root, Vitest for the new web test; no Fastify, PostgreSQL or backend file appears anywhere, so nothing needed correcting. The data slice is intentionally empty (a reasoned not-applicable, consistent with the documented precedent for presentation features) and stays empty; no table, repository or transaction contract is invented to satisfy a generic checklist._
+
+## Domain entities
+
+### Human-readable labels for every leave status — Domain entities
+
+- **LeaveStatusLabel** — the single canonical mapping from every `LeaveStatus` value to its human-readable label: `DRAFT` → "Draft", `SUBMITTED` → "Submitted", `APPROVED` → "Approved", `REJECTED` → "Rejected", `CANCELLED` → "Cancelled". Declared as an exhaustive `Record<LeaveStatus, string>` — one entry per enum value, compile-time total — in `web/src/modules/leave/leave.display.ts`, beside `displayLeaveStatus`; exported through the module barrel as the function `leaveStatusLabel(status)`. The backing record `LEAVE_STATUS_LABELS` is module-private and never exported: the function is the only label surface. Pure, total projection over `LeaveStatus` — relabels nothing on the wire, mutates nothing, and is the ONE place a status label is spelled. No lifecycle.
+- **RenderedLeaveStatus** — the composed presentation projection fixing what a page renders and in what order: `leaveStatusLabel(displayLeaveStatus(status, reversed))`. Inputs are the row's STORED `status` (never mutated) and, where the read model carries it, `reversed`; the intermediate `displayedStatus` is the output of the existing display rule; the output `label` is what the page renders. The reversal display rule is applied FIRST and its result is what gets labelled, so a reversed request renders "Cancelled" wherever the reversal flag is known. Pure, render-time, never stored, never sent. No lifecycle.
+- **LeaveRequestView / LeaveRequestListItem** (existing, unchanged) — the read-only wire projections the three pages consume. `status` stays the raw stored `LeaveStatus`, `reversed` stays list-only projection data, and `GET /leaves/:id` still carries no `reversed` — which is why the detail page labels the stored status. The label exists only at render time, on top of these projections. No lifecycle.
+
+**Lifecycle states introduced by this feature: NONE.** No entity gains, loses, renames or re-orders a state, and no transition is added or renamed. The existing `LeaveRequest` lifecycle stands exactly as recorded — DRAFT | SUBMITTED | APPROVED | REJECTED | CANCELLED, with GP-008 semantics intact — as do LeaveBalance OPEN | CLOSED, LeavePolicy DRAFT | ACTIVE | SUPERSEDED, AuditLog RECORDED, Notification PENDING | SENT | READ | ARCHIVED and Employee ACTIVE | TERMINATED | ON_LEAVE. `LeaveStatusLabel` and `RenderedLeaveStatus` are pure functions and deliberately carry no lifecycle.
+
+## Business rules (binding)
+
+1. **Single canonical mapping** — exactly ONE label mapping for `LeaveStatus` exists in the web leave module, beside `displayLeaveStatus` in `web/src/modules/leave/leave.display.ts` and exported through the module's `index.ts`, and EVERY surface that renders a leave status renders through it: the leave list rows (`LeaveListPage`), the approvals queue rows AND the approvals decided rows (`ApprovalsPage`), and the leave detail status line (`LeaveDetailPage`). No page, component or test fixture spells a status label itself; a second label table anywhere is a violation, exactly as a second copy of `displayLeaveStatus` would be.
+2. **Totality / exhaustiveness** — exactly one label per enum value, declared exhaustively, so adding a sixth `LeaveStatus` value without a label is a COMPILE-TIME error, never a silent `undefined` or blank render. No runtime fallback, default or `??` mask may stand in for a missing entry — a missing entry must fail the build, not render quietly.
+3. **Canonical label strings** — the five exact strings above. No call site may vary the casing, wording or whitespace of a label, and no surface may render a status as its raw enum value anymore; the raw enum remains only inside wire types, the stored row and the `?status=` filter.
+4. **Composition order** — the label is applied to the DISPLAYED status, never directly to the stored one: `leaveStatusLabel(displayLeaveStatus(status, reversed))`. A reversed request renders "Cancelled" wherever the reversal flag is known (leave list rows, approvals queue rows). Where no reversal information exists (the leave detail page — `GET /leaves/:id` carries no `reversed` and stays unchanged), the STORED status is labelled: the same composition with `reversed = false`. Accepted consequence, decided by the feature: for a reversed request the list shows "Cancelled" while the detail page shows the original's stored "Approved" — the detail page gains no reversal data in this feature, and deriving reversal state client-side is forbidden (GP-008 wire honesty).
+5. **Presentation-only boundary** — the label never replaces the stored status in any wire type, filter, comparison or persisted value; `?status=` keeps filtering on the stored enum; status equality, action availability (`getAvailableLeaveActions`) and queue membership all keep operating on the raw `LeaveStatus` enum. The label is never written back into a view model, never sent to the API, never persisted — preserving GP-008 wire honesty exactly as the existing rule that `reversed` is read-only projection data.
+
+## Conceptual table specifications
+
+**None.** No persistence surface: the feature is a web-presentation change, and every API response, the stored `status` column and the `?status=` filter are explicitly unchanged. Inventing a `leave_status_labels` lookup table or a label repository would contradict the feature's own contract (labels are a pure function of the enum, total over all five values, living in exactly one web-module file) and would add a database round trip to a render path that needs none. This follows the architecture's established precedent for presentation/infrastructure features ("Web leave workflow" — none; "Manager approvals queue (web)" — no new tables; "Dashboard leave balances" — no new tables; "PORT environment variable" — none; "Readiness endpoint" — no tables). The canonical tables remain defined once, in the earlier features' specs, and none is altered.
+
+## Repository interfaces and concrete implementations
+
+**None.** The feature adds no data access of any kind; GP-001 is not engaged. The web data-access boundary stays `IApiClient`/`ApiClient`, untouched, and every backend repository is untouched. The new public surface is a pure, barrel-exported function — not a service or repository: `leaveStatusLabel(status)` in `web/src/modules/leave/leave.display.ts`, beside the existing `displayLeaveStatus(status, reversed)` (unchanged), re-exported from `web/src/modules/leave/index.ts`. `ILeaveService` and `IApprovalsService` gain no method.
+
+## Module boundaries
+
+- **web-shared-types** (`web/src/shared/types/`) — owns the `LeaveStatus` enum and the `LeaveRequestView`/`LeaveRequestListItem` projections, both unchanged. The enum is a pure value used by more than one module, so it stays in the web root's declared shared-types location — neither moved nor duplicated.
+- **web-leave** (`web/src/modules/leave/`) — owns the ONE label home: `leaveStatusLabel(status)` in `leave.display.ts` beside the unchanged `displayLeaveStatus(status, reversed)`, re-exported through the barrel `index.ts` so pages import through the module's public entry point only. The map is total over `LeaveStatus` (private exhaustive record, never exported — pages render through the function). The label map is behavior (a total derivation) and the feature requires it beside `displayLeaveStatus`, consistent with the established precedent — so it is NOT promoted to shared-types and NOT given its own module. New `leave.display.test.ts` (Vitest) covers all five values plus the reversed composition, matching the `leave.actions.test.ts` co-location precedent.
+- **web-presentation-pages** (`web/src/presentation/pages/`) — owns the three render surfaces and their tests. Every status renders as `leaveStatusLabel(displayLeaveStatus(...))`; no page spells a label. `LeaveListPage`: a reversed row shows "Cancelled". `ApprovalsPage`: queue rows `leaveStatusLabel(displayLeaveStatus(item.status, item.reversed))` and decided rows `leaveStatusLabel(displayLeaveStatus(view.status, false))` both go through the same composition. `LeaveDetailPage`: labels the STORED status, `leaveStatusLabel(request.status)`.
+
+**Service surface:** no interface layer invented. The project's pure helpers are barrel-exported functions (`displayLeaveStatus`, `getAvailableLeaveActions`, `formatUtcDate`), so the new public surface is the exported function `leaveStatusLabel(status)` alongside the existing `displayLeaveStatus(status, reversed)`.
+
+## Module dependency map
+
+Three edges, ALL pre-existing — the feature adds zero new dependency edges; the pages already import through the `web-leave` barrel, which is exactly where the mapping lives. Verified acyclic and inward-only: `web-shared-types` (leaf) ← `web-leave` ← `web-presentation-pages`.
+
+- web-leave -> web-shared-types
+- web-presentation-pages -> web-leave
+- web-presentation-pages -> web-shared-types
+
+_Map maintenance while here: `uptime -> shared-db` is added to the union map — an edge the readiness feature's own module boundaries document but never declared in map notation, so the check could not constrain it. Unrelated to this feature's edges, which are unchanged._
+
+## Cross-cutting contracts
+
+- **Auth: EMPTY.** No new API surface and no new role-gated access. The three pages keep their existing gating (`RequireAuth` on the leave routes; `RequireAuth` + `RequireApprover` on `/approvals`); rendering a human-readable label instead of a raw enum changes no authorization decision, adds no endpoint and reads no new identity data. Same intentional-emptiness precedent as the dashboard-balances feature.
+- **Error/response: EMPTY.** No new request-handling surface. Existing page error handling is unchanged (`role="alert"` divs surfacing `ApiError` messages verbatim). `leaveStatusLabel` is a total function over the closed `LeaveStatus` enum backed by an exhaustive record: it has no failure mode, throws nothing, and introduces no new error shape.
+- **Transaction: EMPTY.** Web-presentation-only; zero writes anywhere (the backend is not touched), so there is no multi-step write to make atomic and no unit of work to own.
+
+## Recommended phases
+
+**Phase 1 — Leave status label map + leave list renders labels** (5 files, exactly at the per-phase cap; `HARNESS.json` `planner.maxFilesPerPhase = 5`). Dependency order: the single mapping must exist and be proved before any page renders through it. Delivers `leaveStatusLabel` beside `displayLeaveStatus` in `web/src/modules/leave/leave.display.ts` (total over `LeaveStatus`, private exhaustive record, record never exported), the barrel re-export in `web/src/modules/leave/index.ts`, the new `leave.display.test.ts` (Vitest) covering all five values plus the reversed composition (display rule first, result labelled → "Cancelled"), and `LeaveListPage.tsx` + its test — the surface whose Done criterion is "a reversed request shows 'Cancelled'". Pages still rendering raw enums until their phase lands is a safe intermediate state: no breakage, purely unfinished presentation.
+
+**Phase 2 — Approvals and detail pages render labels** (4 files). Bound forcing this phase: the stated at-most-5-files-per-phase cap — the feature touches 9 files in total, so one phase cannot hold them. Consumes Phase 1's barrel export; no new dependency edges. Delivers `ApprovalsPage.tsx` + test (queue rows and decided rows through the same composition) and `LeaveDetailPage.tsx` + test (labels the STORED status, because `GET /leaves/:id` carries no `reversed` and stays unchanged). No page spells a label itself; no API, stored status or `?status=` filter changes.
+
+## Reconciliation decisions
+
+- **Canonical name applied everywhere:** the exported function `leaveStatusLabel` (realizing the domain concept `LeaveStatusLabel`), backed by the module-private `LEAVE_STATUS_LABELS`; used consistently across entities, modules and this document.
+- **Data slice carried as-is:** its not-applicable ruling (no persistence surface, with code-inspected evidence) is kept rather than "filled in" — no SQL, no repositories, no transaction contract.
+- **Phasing kept from the application slice** because it is already justified by the stated bound, not merely inherited: 9 files against the 5-file cap forces two phases, and Phase 1 is dependency-ordered and delivers a Done criterion on its own.
+- **Recorded consequence (feature-decided, not an open question):** the detail page shows "Approved" for an original row whose request was later reversed, while the list shows the reversal row as "Cancelled" — do not "fix" this by deriving reversal state client-side; GP-008 wire honesty forbids inferring the pairing.
+
+## Open questions
+
+**None genuinely open.** All three slices recorded `openQuestions` as empty, and the feature spec decides every boundary semantic (the five exact strings, totality, composition order, detail-page behaviour), so none is invented. The detail-page asymmetry above is a feature-decided consequence (binding rule 4), not an open question; it is surfaced in the question channel only as a notice, with the decided behaviour — keep the asymmetry, no client-side reversal inference — as the first candidate option, reopened only if the owner later wants the detail page to match the list.
