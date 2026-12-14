@@ -178,6 +178,8 @@ agents:
       - readFile
       - listDirectory
       - searchFiles
+      - getCodeOutline
+      - findSymbol
     prompt_extensions:
       - "When your output is a collection of items, produce them one at a time — commit each item as you finish it, reason in free text between items, and signal completion when none remain. Never emit the entire collection in a single response."
     profile: intent-design
@@ -393,6 +395,8 @@ agents:
       - find_file
       - replace_content        # WRITE — edit text inside a section
       - insert_before_symbol   # WRITE — add a new section before an existing heading
+      - getCodeOutline
+      - findSymbol
     prompt_extensions: []
     # 🔴 THE PROMPT TEXT, FROM THE TEMPLATE (2026-11-18). It lived in the platform's Python
     # `AppendProfile` and reached the prompt only because the legacy dispatch fell back to it.
@@ -695,6 +699,8 @@ agents:
       - executeScript
       - readFile
       - searchFiles
+      - getCodeOutline
+      - findSymbol
     prompt_extensions: []
 
   # ── Maintenance layer (Amendment 2026-06: tools enabled) ──────
@@ -1391,6 +1397,8 @@ agents:
       - readFile   # §config-migration — explicit platform grant
       - listDirectory
       - searchFiles
+      - getCodeOutline
+      - findSymbol
     prompt_extensions:
       - When your output is a collection of items, produce them one at a time — commit each item as you finish it, reason in free text between items, and signal completion when none remain. Never emit the entire collection in a single response.
       - You receive three specialist designs. Your job is to reconcile them, not regenerate them.
