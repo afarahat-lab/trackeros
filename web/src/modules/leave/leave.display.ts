@@ -20,3 +20,32 @@ export function displayLeaveStatus(
 ): LeaveStatus {
   return reversed ? LeaveStatus.CANCELLED : status;
 }
+
+/**
+ * The human-readable label for a (displayed) leave status: the ONE home for
+ * this rule. It is exported rather than inlined because more than one surface
+ * renders a status — the employee's leave list, the manager's approvals queue
+ * and the leave detail page — and a label spelled twice is a label that will
+ * eventually be spelled inconsistently.
+ *
+ * It labels the RESULT of the reversal projection, so callers compose
+ * `labelLeaveStatus(displayLeaveStatus(status, reversed))` — display first,
+ * label second. It is a pure, stateless projection of a `LeaveStatus` onto
+ * its exact display string: it relabels nothing in storage, mutates nothing,
+ * and is total over every `LeaveStatus` value, never returning
+ * undefined/null and never throwing.
+ */
+export function labelLeaveStatus(status: LeaveStatus): string {
+  switch (status) {
+    case LeaveStatus.DRAFT:
+      return 'Draft';
+    case LeaveStatus.SUBMITTED:
+      return 'Submitted';
+    case LeaveStatus.APPROVED:
+      return 'Approved';
+    case LeaveStatus.REJECTED:
+      return 'Rejected';
+    case LeaveStatus.CANCELLED:
+      return 'Cancelled';
+  }
+}
