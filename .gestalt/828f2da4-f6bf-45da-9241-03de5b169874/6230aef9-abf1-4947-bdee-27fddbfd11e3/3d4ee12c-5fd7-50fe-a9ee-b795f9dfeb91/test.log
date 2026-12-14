@@ -1,0 +1,63 @@
+
+> web@0.1.0 test
+> vitest run
+
+
+ RUN  v2.1.9 /tmp/gestalt/phase/828f2da4-f6bf-45da-9241-03de5b169874/1/web
+
+ ✓ src/modules/approvals/approvals.service.test.ts (10 tests) 6ms
+ ✓ src/infrastructure/api/api-client.test.ts (10 tests) 8ms
+ ✓ src/modules/leave/leave.service.test.ts (30 tests) 8ms
+stderr | src/presentation/pages/LeaveListPage.test.tsx > LeaveListPage > renders a Request leave link to /leaves/new
+⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+stderr | src/presentation/pages/ApprovalsPage.test.tsx > ApprovalsPage > renders the loading state before the fetch resolves
+⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+stderr | src/presentation/pages/DashboardPage.test.tsx > DashboardPage > shows the approvals link for a MANAGER
+⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+stderr | src/presentation/pages/LeaveDetailPage.test.tsx > LeaveDetailPage > shows submit/cancel for an owner viewing a draft and no approve/reject
+⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ ✓ src/presentation/pages/DashboardPage.test.tsx (6 tests) 115ms
+ ✓ src/presentation/pages/LeaveListPage.test.tsx (7 tests) 128ms
+ ✓ src/presentation/pages/LeaveDetailPage.test.tsx (7 tests) 169ms
+ ✓ src/presentation/pages/ApprovalsPage.test.tsx (9 tests) 169ms
+stderr | src/presentation/guards/RequireAuth.test.tsx > RequireAuth > redirects to /login when there is no authenticated session
+⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ ✓ src/presentation/guards/RequireAuth.test.tsx (3 tests) 45ms
+stderr | src/presentation/guards/RequireApprover.test.tsx > RequireApprover > renders children for a MANAGER session
+⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ ✓ src/presentation/guards/RequireApprover.test.tsx (4 tests) 66ms
+ ✓ src/modules/auth/auth.service.test.ts (3 tests) 4ms
+stderr | src/presentation/pages/LoginPage.test.tsx > LoginPage > logs in successfully and navigates to the dashboard
+⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ ✓ src/presentation/pages/LoginPage.test.tsx (2 tests) 136ms
+ ✓ src/modules/leave/balance.service.test.ts (2 tests) 4ms
+ ✓ src/modules/leave/leave.actions.test.ts (6 tests) 2ms
+stderr | src/presentation/pages/RequestLeavePage.test.tsx > RequestLeavePage > renders validation errors and never calls create when input is invalid
+⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ ✓ src/presentation/pages/RequestLeavePage.test.tsx (3 tests) 110ms
+ ✓ src/modules/employee/employee.service.test.ts (2 tests) 1ms
+ ✓ src/shared/types/index.test.ts (5 tests) 1ms
+ ✓ src/modules/leave/leave.display.test.ts (7 tests) 1ms
+ ✓ src/shared/date/index.test.ts (2 tests) 1ms
+
+ Test Files  18 passed (18)
+      Tests  118 passed (118)
+   Start at  16:48:54
+   Duration  1.71s (transform 827ms, setup 637ms, collect 3.23s, tests 976ms, environment 4.06s, prepare 633ms)
+

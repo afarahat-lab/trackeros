@@ -20,3 +20,26 @@ export function displayLeaveStatus(
 ): LeaveStatus {
   return reversed ? LeaveStatus.CANCELLED : status;
 }
+
+/**
+ * The ONE home for the LeaveStatus → display-text mapping. It exists so no
+ * surface spells out "APPROVED" to a human: compose it after the rule above as
+ * `leaveStatusLabel(displayLeaveStatus(status, reversed))`.
+ *
+ * The labels are display-only. They are never persisted, never a wire value,
+ * and never the `?status=` filter value — the row's stored `status` stays the
+ * enum value (GP-008). Exhaustiveness is compile-time via the Record typing:
+ * add an enum value without a label here and it is a type error, so there is
+ * no runtime fallback to hide it behind.
+ */
+const LEAVE_STATUS_LABELS: Record<LeaveStatus, string> = {
+  [LeaveStatus.DRAFT]: 'Draft',
+  [LeaveStatus.SUBMITTED]: 'Submitted',
+  [LeaveStatus.APPROVED]: 'Approved',
+  [LeaveStatus.REJECTED]: 'Rejected',
+  [LeaveStatus.CANCELLED]: 'Cancelled',
+};
+
+export function leaveStatusLabel(status: LeaveStatus): string {
+  return LEAVE_STATUS_LABELS[status];
+}
