@@ -24,6 +24,36 @@ Represents a leave record managed by the `leave` module, including leave request
 | REJECTED | Leave request has been rejected |
 | CANCELLED | Leave request has been cancelled |
 
+Human-readable display labels for these values live in `LeaveStatusLabel` (below). The enum
+remains the stored and wire value — labelling is a render-time projection only.
+
+### LeaveStatusLabel
+
+The ONE canonical human-readable label for a `LeaveStatus` value, defined once in the web leave
+module's display file (`web/src/modules/leave/leave.display.ts`) beside `displayLeaveStatus`:
+
+| Value | Label |
+|-------|-------|
+| DRAFT | Draft |
+| SUBMITTED | Submitted |
+| APPROVED | Approved |
+| REJECTED | Rejected |
+| CANCELLED | Cancelled |
+
+**Rules**
+
+- The mapping is a single `Record<LeaveStatus, string>` with exactly one entry per enum value; a
+  missing key is a compile error and there is deliberately no runtime fallback — totality over the
+  enum is enforced by the type system, not by a default string.
+- It is a stateless, pure, presentation-only projection: it never appears in an API payload, is
+  never persisted, and never feeds the `?status=` filter.
+- Pages consume it only through the web leave module's public entry point
+  (`web/src/modules/leave/index.ts`), never from `leave.display.ts` directly, and no page keeps
+  its own label text.
+- For a possibly-reversed row, compose:
+  `leaveStatusLabel(displayLeaveStatus(status, reversed))`. The row's `status` remains the STORED
+  status (GP-008); the label is computed at render time and never written back into the value.
+
 ### LeaveRequest
 
 | Field | Type | Required |
