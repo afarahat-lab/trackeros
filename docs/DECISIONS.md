@@ -52,6 +52,43 @@ Architecture: Modular monolith (corporate-ops-web-mobile template, tier 1)
 > what the template wants to change, and the revert did not touch the template.
 ---
 
+## ADR-006 — One home for leave-status wording on the web
+
+Date: 2026-12-04
+Status: Accepted (feature `95337f1f`)
+
+Decision: Human-readable leave-status wording lives in exactly ONE place —
+`leaveStatusLabel` in `web/src/modules/leave/leave.display.ts`, re-exported through the
+web-leave module's `index.ts` beside `displayLeaveStatus`. It is an exhaustive
+`Record<LeaveStatus, string>` over all five members (DRAFT→'Draft', SUBMITTED→'Submitted',
+APPROVED→'Approved', REJECTED→'Rejected', CANCELLED→'Cancelled') with no fallback value: a
+future enum member without a label is a compile error, so a new status cannot render silently.
+`leave.display.test.ts` pins all five labels plus the reversed case.
+
+On rows that carry the `reversed` projection flag the label is applied AFTER
+`displayLeaveStatus`, never instead of it — a reversed row is labelled from its DISPLAYED
+status and therefore reads 'Cancelled'. On a view without reversal data the label is applied
+to the stored status directly. All three surfaces that show a status render through it:
+`LeaveListPage` (list rows), `ApprovalsPage` (queue rows via the item's `reversed` flag;
+decided rows via the view's own stored status, which has no `reversed` field) and
+`LeaveDetailPage` (stored status only — `GET /leaves/:id` carries no reversal data and was
+not changed).
+
+This is presentation vocabulary only. It is never persisted, never sent to or received from
+the API, never written into a status field, and never used as a filter value; no raw
+`LeaveStatus` value reaches the DOM and no label literal is spelled inside a page. The page
+tests enforce both halves of that sentence.
+
+Rejected: spelling the labels inline in each page (three copies that drift, with the reversed
+case re-decided per page) and folding the wording into `displayLeaveStatus` (that function
+answers WHICH status a row displays and stays a pure status-resolution helper; wording is a
+separate concern with a separate change cadence).
+
+Numbered `ADR-006` because `ADR-002`..`ADR-005` remain reserved for feature `93f4284a`'s
+return — see the note under ADR-001.
+
+---
+
 # Operator clarification decisions
 
 Answers an operator gave to a clarification the platform raised, recorded so the same question is
