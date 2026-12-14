@@ -20,3 +20,24 @@ export function displayLeaveStatus(
 ): LeaveStatus {
   return reversed ? LeaveStatus.CANCELLED : status;
 }
+
+/**
+ * Human-readable wording for a leave status, applied AFTER
+ * `displayLeaveStatus` so a reversed row reads 'Cancelled'. The ONE home for
+ * status wording on the web: presentation vocabulary only — never persisted,
+ * never sent to or received from the API, and never written into a status
+ * field. Total over all five `LeaveStatus` members with no fallback: the
+ * exhaustive `Record` makes a missing label a compile error, so a future
+ * member of the enum cannot render silently.
+ */
+const LEAVE_STATUS_LABELS: Record<LeaveStatus, string> = {
+  [LeaveStatus.DRAFT]: 'Draft',
+  [LeaveStatus.SUBMITTED]: 'Submitted',
+  [LeaveStatus.APPROVED]: 'Approved',
+  [LeaveStatus.REJECTED]: 'Rejected',
+  [LeaveStatus.CANCELLED]: 'Cancelled',
+};
+
+export function leaveStatusLabel(status: LeaveStatus): string {
+  return LEAVE_STATUS_LABELS[status];
+}
