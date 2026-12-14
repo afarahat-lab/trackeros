@@ -1,0 +1,78 @@
+{
+  "businessRules": [
+    {
+      "rule": "Every human-readable leave-status label rendered anywhere in the web app is produced by exactly one canonical mapping, `leaveStatusLabel`, defined once in the web leave module beside `displayLeaveStatus` and exported through `web/src/modules/leave/index.ts`. No page, component, or helper may spell a status label itself; a label that does not come from the mapping is a defect even if the string happens to match.",
+      "scope": "broad",
+      "applies_to": "LeaveStatus labels — every web surface that renders a leave status (today LeaveListPage, ApprovalsPage queue rows and decided rows, LeaveDetailPage)"
+    },
+    {
+      "rule": "The canonical label vocabulary is exactly: DRAFT → \"Draft\", SUBMITTED → \"Submitted\", APPROVED → \"Approved\", REJECTED → \"Rejected\", CANCELLED → \"Cancelled\". One label per value; no call site may pluralize, abbreviate, re-case, or substitute a synonym.",
+      "scope": "broad",
+      "applies_to": "LeaveStatus"
+    },
+    {
+      "rule": "The label mapping is total over `LeaveStatus`: declared as `Record<LeaveStatus, string>` with exactly one entry per value, surfaced as the pure total function `leaveStatusLabel(status: LeaveStatus): string`. A future `LeaveStatus` value without a label is a compile error — never a runtime fallback, `undefined`, or raw-enum passthrough.",
+      "scope": "broad",
+      "applies_to": "LeaveStatus / LeaveStatusLabel"
+    },
+    {
+      "rule": "A rendered status is `leaveStatusLabel(displayLeaveStatus(status, reversed))`: the existing reversal-aware display rule is applied FIRST and its result is what gets labelled. A reversed request therefore renders \"Cancelled\" wherever the surface holds reversal information. No surface may label the raw stored status when it holds reversal information, and no surface may label before projecting.",
+      "scope": "broad",
+      "applies_to": "every web surface that renders a leave status"
+    },
+    {
+      "rule": "A surface labels `displayLeaveStatus` for the reversal information it actually holds: the leave list uses `request.reversed`, the approvals queue rows use `item.reversed`; a surface with no reversal information (approvals decided rows, LeaveDetailPage) labels the STORED status. No surface may infer reversal from dates, ids, or status to obtain a label — the GP-008 wire-honesty rule extended to labels.",
+      "scope": "broad",
+      "applies_to": "every web surface that renders a leave status"
+    },
+    {
+      "rule": "Labels exist only at render time. No API response, no stored `LeaveRequest.status`, and no `?status=` filter value is ever relabelled, and no filter or payload ever accepts or carries a label — filters and mutations continue to use the raw `LeaveStatus` enum. The mapping never writes back into a view, a request, or storage.",
+      "scope": "broad",
+      "applies_to": "LeaveStatus, LeaveRequestView, LeaveRequestListItem, the ?status= filter"
+    },
+    {
+      "rule": "LeaveDetailPage labels the STORED status because `GET /leaves/:id` carries no `reversed` flag and stays unchanged; consequently an approved-then-reversed pair shows \"Cancelled\" on the leave list (the reversal row) and \"Approved\" on the detail page (the original row). This divergence is deliberate and accepted for this feature; it must not be resolved client-side by inferring reversal. Changing it requires a measure that exposes reversal information on the single read.",
+      "scope": "broad",
+      "applies_to": "LeaveDetailPage and every surface that renders a leave status without reversal information"
+    }
+  ],
+  "domainEntities": [
+    {
+      "name": "LeaveStatus",
+      "attributes": [
+        "DRAFT = 'DRAFT'",
+        "SUBMITTED = 'SUBMITTED'",
+        "APPROVED = 'APPROVED'",
+        "REJECTED = 'REJECTED'",
+        "CANCELLED = 'CANCELLED'",
+        "declared in web/src/shared/types/index.ts (web root) and src/shared/types/index.ts (API root); the two declarations stay value-identical",
+        "roles: the STORED status of a LeaveRequest, the ?status= filter vocabulary, and the input domain of both displayLeaveStatus(status, reversed) and the new label mapping",
+        "unchanged by this feature: no value added, removed, or renamed"
+      ],
+      "purpose": "The canonical five-state leave lifecycle vocabulary (existing, unchanged). This feature adds no state to it; it adds the single human-readable label mapping defined over these values for web rendering.",
+      "lifecycle_states": [
+        "DRAFT",
+        "SUBMITTED",
+        "APPROVED",
+        "REJECTED",
+        "CANCELLED"
+      ]
+    },
+    {
+      "name": "LeaveStatusLabel",
+      "attributes": [
+        "mapping: Record<LeaveStatus, string> — exactly five entries: DRAFT → 'Draft', SUBMITTED → 'Submitted', APPROVED → 'Approved', REJECTED → 'Rejected', CANCELLED → 'Cancelled'",
+        "leaveStatusLabel(status: LeaveStatus): string — the exported total, pure lookup; the only read surface of the mapping",
+        "home: the web leave module, beside displayLeaveStatus in leave.display.ts; exported through web/src/modules/leave/index.ts",
+        "purity: pure, total, synchronous; no I/O, no fallback value, no mutation, no per-call-site copies",
+        "composition input: the result of displayLeaveStatus(status, reversed) — never the raw stored status on a surface that holds reversal information"
+      ],
+      "purpose": "The single canonical source of human-readable labels for every LeaveStatus value rendered in the web app (new value object; static catalog, no lifecycle). Presentation-only: it labels at render time — it never stores, filters, or transmits a label.",
+      "lifecycle_states": []
+    }
+  ],
+  "openQuestions": [],
+  "domain_notes": "DOMAIN SLICE — Human-readable labels for every leave status (m1214 #17). Web-presentation only; the backend domain is untouched (no API field, no stored status, no `?status=` filter change), so the data and application slices have empty backend scope.\n\nENTITIES (2)\n1. LeaveStatus (existing, unchanged) — the canonical five-value enum: DRAFT, SUBMITTED, APPROVED, REJECTED, CANCELLED. Roles: stored LeaveRequest status, `?status=` filter vocabulary, input domain of both `displayLeaveStatus(status, reversed)` and the new label mapping. No value added, removed, or renamed.\n2. LeaveStatusLabel (new value object, static catalog) — the single canonical total mapping `Record<LeaveStatus, string>` (DRAFT→\"Draft\", SUBMITTED→\"Submitted\", APPROVED→\"Approved\", REJECTED→\"Rejected\", CANCELLED→\"Cancelled\"), surfaced as the pure total function `leaveStatusLabel(status: LeaveStatus): string`. Home: the web leave module beside `displayLeaveStatus` (leave.display.ts), exported through `web/src/modules/leave/index.ts` — the established \"ONE home\" pattern of `displayLeaveStatus`, extended, not duplicated.\n\nRELATIONSHIPS\n- LeaveStatusLabel is a total function over LeaveStatus: exactly one label per value, defined for every value and only those values.\n- Every web surface that renders a leave status (LeaveListPage; ApprovalsPage queue rows and decided rows; LeaveDetailPage) reaches the mapping only through the web-leave module index and spells no label itself.\n- Composition: `leaveStatusLabel(displayLeaveStatus(status, reversed))` — the label composes AFTER the existing reversal-aware projection; it introduces no new dependency edge (web-presentation-pages → web-leave already exists).\n- No relationship to persistence: no table, column, repository, or API field. GP-001/002/003/005 are not engaged (no DB access, no state change, no new input, no new endpoint); GP-008 immutability is respected because labels never write.\n\nLIFECYCLE STATES — NONE INTRODUCED. LeaveStatusLabel has no lifecycle (static catalog, like LeaveType). The existing LeaveRequest lifecycle DRAFT | SUBMITTED | APPROVED | REJECTED | CANCELLED is unchanged — no state added, removed, or redefined; nothing new for architectureMdUpdate to fold in beyond the two entities and the rules below.\n\nBUSINESS RULES (7, all scope \"broad\" — every one is a foundational semantic with stated reach, none buried narrowly)\n1. Single canonical label source: every rendered status label comes from `leaveStatusLabel`, defined once beside `displayLeaveStatus` and exported via the module index; no call site spells a label, even a matching one.\n2. Exact label vocabulary: the five strings above, one per value; no synonym, abbreviation, re-case, or pluralization anywhere.\n3. Totality: `Record<LeaveStatus, string>` + total pure function; a future LeaveStatus value without a label is a compile error, never a runtime fallback or raw-enum passthrough. Proof of totality is the required unit test covering all five values plus the reversed composition (`leaveStatusLabel(displayLeaveStatus(APPROVED, true)) === \"Cancelled\"`).\n4. Composition order: display projection first, label second; a reversed request renders \"Cancelled\" wherever reversal information is held; no surface labels the raw stored status when it holds reversal information.\n5. No inferred reversal: a surface labels `displayLeaveStatus` for the reversal data it actually holds (list: `request.reversed`; approvals queue rows: `item.reversed`; decided rows and detail page: none → stored status); reversal is never inferred from dates, ids, or status — GP-008 wire-honesty extended to labels.\n6. Render-time only: no API response, stored status, or `?status=` filter value is ever relabelled, and no filter or payload accepts a label; the mapping never writes back.\n7. Detail-page asymmetry (decided, made explicit): LeaveDetailPage labels the STORED status because `GET /leaves/:id` carries no `reversed` and stays unchanged, so an approved-then-reversed pair shows \"Cancelled\" on the list and \"Approved\" on the detail page. Deliberate and accepted for this feature; not to be fixed by client-side inference.\n\nOPEN QUESTIONS — none. Every foundational semantic (label strings, composition order, single home, totality, detail-page exception, wire/store honesty) is decided by the measure text; nothing is genuinely undecided.\n\nCONCERN FOR A FUTURE MEASURE (not open for this one): the rule-7 asymmetry is user-visible — clicking through from a \"Cancelled\" list row to the detail page shows \"Approved\" for the original row of the pair. The information genuinely is absent client-side (`reversesRequestId` points reversal→original, so the detail page cannot derive `reversed`), so resolving it requires a measure that exposes reversal information on the single read. Flagged so the chief architect can carry it forward deliberately rather than discover it as a defect.",
+  "not_applicable_reason": null,
+  "not_applicable_evidence": null
+}
