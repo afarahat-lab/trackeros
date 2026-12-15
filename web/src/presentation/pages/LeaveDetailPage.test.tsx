@@ -256,7 +256,7 @@ describe('LeaveDetailPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Status: SUBMITTED')).toBeInTheDocument();
+      expect(screen.getByText('Status: Submitted')).toBeInTheDocument();
     });
     expect(submit).toHaveBeenCalledWith('leave-1');
     expect(getById).toHaveBeenCalledTimes(1);
