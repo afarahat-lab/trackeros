@@ -16,13 +16,15 @@ Represents a leave record managed by the `leave` module, including leave request
 
 ### LeaveStatus
 
-| Value | Description |
-|-------|-------------|
-| DRAFT | Leave request is in draft state |
-| SUBMITTED | Leave request has been submitted |
-| APPROVED | Leave request has been approved |
-| REJECTED | Leave request has been rejected |
-| CANCELLED | Leave request has been cancelled |
+| Value | Description | Display label |
+|-------|-------------|---------------|
+| DRAFT | Leave request is in draft state | Draft |
+| SUBMITTED | Leave request has been submitted | Submitted |
+| APPROVED | Leave request has been approved | Approved |
+| REJECTED | Leave request has been rejected | Rejected |
+| CANCELLED | Leave request has been cancelled | Cancelled |
+
+**Display labels (render-time only, web app).** Each value has exactly one human-readable label, defined once in `web/src/modules/leave/leave.display.ts` as `LeaveStatusLabelMap` — a `Record<LeaveStatus, string>` total over the closed enum, so a member without a label is a compile error, never a runtime fallback. The Record is never exported; `leaveStatusLabel` (via the web-leave module index) is its only surface, and labels are fixed English literals with no i18n. They exist only at render time — never persisted, never sent over the wire — and are applied to the DISPLAYED status, display rule first: `leaveStatusLabel(displayLeaveStatus(status, reversed))`, so a reversed APPROVED row renders 'Cancelled' while its stored status stays APPROVED (GP-008).
 
 ### LeaveRequest
 

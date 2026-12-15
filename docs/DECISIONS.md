@@ -36,6 +36,49 @@ Description: Trackeros — a corporate operations web and mobile platform for
 Stack: TypeScript / Node.js / React / PostgreSQL
 Architecture: Modular monolith (corporate-ops-web-mobile template, tier 1)
 
+## ADR-006 — Leave status display labels (web)
+
+Date: 2026-12-04
+Status: Accepted
+(Numbered ADR-006 on purpose: ADR-002..005 are reserved for feature `93f4284a`'s
+restored decisions — see the 🔴 note below. Do not renumber.)
+
+Decision: Every `LeaveStatus` value has exactly ONE human-readable label, defined
+once in `web/src/modules/leave/leave.display.ts` as `LeaveStatusLabelMap` — a
+module-local `Record<LeaveStatus, string>` total over the closed enum:
+DRAFT→'Draft', SUBMITTED→'Submitted', APPROVED→'Approved', REJECTED→'Rejected',
+CANCELLED→'Cancelled'. Exhaustiveness is a compile-time property of the Record:
+a member added to the enum without a label fails `tsc --noEmit` rather than
+rendering a raw value or a silent fallback. The Record is NEVER exported;
+`leaveStatusLabel(status)` is its only exported surface, re-exported through the
+web-leave module index, so no page ever spells a label itself.
+
+Labels are applied to the DISPLAYED status, never the stored one:
+`leaveStatusLabel(displayLeaveStatus(status, reversed))` — display rule first,
+then label. The composition is render-time only: never persisted, never sent
+over the wire, never written back into a view model (GP-008 wire honesty — the
+row's own status stays the STORED status).
+
+Labels are fixed English literals: no Intl/locale dependency, no alternative
+formats, and no labelling of other enums (`LeaveTypeCode`, `EmploymentStatus`,
+`AuthSessionStatus`) — those would be separate decisions.
+
+Rejected: attaching label metadata to the `LeaveStatus` enum in
+`web/src/shared/types/index.ts` (the untouched enum is the closed domain the map
+is total over; decorating it couples the shared contract to presentation);
+exporting the Record or adding a second accessor (call sites would have two ways
+to a label and totality would be bypassable); a runtime default branch for
+unknown values (masks a missing label instead of failing the build); Intl-based
+formatting (localisation machinery deliberately not introduced).
+
+Consequences: `LeaveListPage` renders the labelled composition; Phase 2 surfaces
+(`ApprovalsPage`, `LeaveDetailPage`) consume the same `leaveStatusLabel` through
+the web-leave index — no new module dependency edge beyond the recorded
+web-presentation-pages → web-leave. `displayLeaveStatus` is untouched: same
+signature, same reversed→CANCELLED rule, independently callable (a label can be
+applied to a stored status without the display rule, as the detail page does in
+Phase 2).
+
 ---
 
 > 🔴 **RESTORED 2026-10-11.** This section was removed by #685, the revert of feature
