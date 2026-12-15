@@ -256,10 +256,49 @@ describe('LeaveDetailPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Status: SUBMITTED')).toBeInTheDocument();
+      expect(screen.getByText('Status: Submitted')).toBeInTheDocument();
     });
+    expect(screen.queryByText('Status: SUBMITTED')).not.toBeInTheDocument();
     expect(submit).toHaveBeenCalledWith('leave-1');
     expect(getById).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders the human label of the stored status', async () => {
+    const getById = vi
+      .fn()
+      .mockResolvedValue(buildView({ status: LeaveStatus.APPROVED }));
+    const leaveService = buildLeaveService({ getById });
+    const employeeService = buildEmployeeService(
+      vi
+        .fn()
+        .mockResolvedValue(
+          buildProfile({ id: 'emp-2', role: EmployeeRole.MANAGER }),
+        ),
+    );
+
+    renderPage(leaveService, employeeService);
+
+    expect(await screen.findByText('Status: Approved')).toBeInTheDocument();
+    expect(screen.queryByText('Status: APPROVED')).not.toBeInTheDocument();
+  });
+
+  it('renders Cancelled for a stored-CANCELLED request', async () => {
+    const getById = vi
+      .fn()
+      .mockResolvedValue(buildView({ status: LeaveStatus.CANCELLED }));
+    const leaveService = buildLeaveService({ getById });
+    const employeeService = buildEmployeeService(
+      vi
+        .fn()
+        .mockResolvedValue(
+          buildProfile({ id: 'emp-1', role: EmployeeRole.EMPLOYEE }),
+        ),
+    );
+
+    renderPage(leaveService, employeeService);
+
+    expect(await screen.findByText('Status: Cancelled')).toBeInTheDocument();
+    expect(screen.queryByText('Status: CANCELLED')).not.toBeInTheDocument();
   });
 
   it('surfaces the API error message when an action fails', async () => {
