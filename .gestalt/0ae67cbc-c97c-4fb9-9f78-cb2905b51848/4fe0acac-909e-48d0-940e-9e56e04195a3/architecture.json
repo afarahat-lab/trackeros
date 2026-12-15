@@ -1,0 +1,372 @@
+{
+  "domainEntities": [
+    {
+      "name": "LeaveStatusLabel",
+      "attributes": [
+        "status: LeaveStatus \u2014 the labelled enum value (mapping key); the mapping is total over all five LeaveStatus values (DRAFT, SUBMITTED, APPROVED, REJECTED, CANCELLED)",
+        "label: string \u2014 the exact display string for that status: 'Draft' | 'Submitted' | 'Approved' | 'Rejected' | 'Cancelled'",
+        "kind: value object / canonical mapping \u2014 no identity, no persistence, no wire representation; derived at render time"
+      ],
+      "purpose": "The single canonical, total mapping from a LeaveStatus value to its human-readable display label \u2014 the ONE place in the web leave module (beside displayLeaveStatus, exported through the module's index) where a status is ever turned into prose. Exactly: DRAFT\u2192'Draft', SUBMITTED\u2192'Submitted', APPROVED\u2192'Approved', REJECTED\u2192'Rejected', CANCELLED\u2192'Cancelled'. A pure render-time projection: it relabels nothing, mutates nothing, persists nothing. Extends the 'one home' pattern displayLeaveStatus already establishes. Canonical exported function name (reconciled with the application slice): leaveStatusLabel(status) in web/src/modules/leave/leave.display.ts."
+    },
+    {
+      "name": "DisplayedLeaveStatus",
+      "attributes": [
+        "storedStatus: LeaveStatus \u2014 the row's own stored status (GP-008); what the API returns and what the ?status= filter matches",
+        "reversed: boolean \u2014 the reversal information the rendering surface's read model carries (true only where it is exposed, e.g. LeaveRequestListItem.reversed)",
+        "displayedStatus: LeaveStatus \u2014 displayLeaveStatus(storedStatus, reversed); CANCELLED when reversed, otherwise storedStatus",
+        "label: string \u2014 the leaveStatusLabel of displayedStatus; the exact string the surface renders"
+      ],
+      "purpose": "What a rendering surface shows for a leave request's status: the displayed enum value produced by the existing reversal projection displayLeaveStatus(storedStatus, reversed), plus its human-readable label from the LeaveStatusLabel mapping. The composition order is load-bearing: the reversal projection is applied FIRST and its result is what gets labelled, so a reversed request renders 'Cancelled'. Canonical exported function name (reconciled with the application slice): displayLeaveStatusLabel(status, reversed) in web/src/modules/leave/leave.display.ts \u2014 the ONE home of the composition, so no call site re-spells the order. Pure value object; no persistence, no wire representation, no lifecycle."
+    }
+  ],
+  "modules": [
+    {
+      "name": "web-shared-types",
+      "path": "web/src/shared/types/",
+      "owns": [
+        "LeaveStatus enum (DRAFT|SUBMITTED|APPROVED|REJECTED|CANCELLED) \u2014 UNCHANGED; the canonical type the new label mapping is total over",
+        "LeaveRequestView \u2014 UNCHANGED; the detail page's stored-status source (carries no `reversed`)",
+        "LeaveRequestListItem \u2014 UNCHANGED; carries `reversed`, the input to the existing display rule"
+      ]
+    },
+    {
+      "name": "web-leave",
+      "path": "web/src/modules/leave/",
+      "owns": [
+        "leave.display.ts \u2014 displayLeaveStatus (UNCHANGED) beside the NEW leaveStatusLabel (the ONE label mapping, total over LeaveStatus as Record<LeaveStatus, string>) and NEW displayLeaveStatusLabel (the ONE home of the display-then-label composition)",
+        "index.ts \u2014 barrel export of leaveStatusLabel and displayLeaveStatusLabel (the module's public surface; consumers never import the file directly)",
+        "leave.display.test.ts \u2014 NEW Vitest unit test: all five labels plus the reversed case (displayLeaveStatusLabel(APPROVED, true) -> 'Cancelled')"
+      ]
+    },
+    {
+      "name": "web-presentation-pages",
+      "path": "web/src/presentation/pages/",
+      "owns": [
+        "LeaveListPage.tsx + LeaveListPage.test.tsx \u2014 renders displayLeaveStatusLabel(request.status, request.reversed); a reversed row shows 'Cancelled'",
+        "ApprovalsPage.tsx + ApprovalsPage.test.tsx \u2014 queue rows render displayLeaveStatusLabel(item.status, item.reversed); decided rows render displayLeaveStatusLabel(view.status, false)",
+        "LeaveDetailPage.tsx + LeaveDetailPage.test.tsx \u2014 renders leaveStatusLabel(request.status): the STORED status, since GET /leaves/:id carries no reversal information and stays unchanged"
+      ]
+    }
+  ],
+  "dependencyMap": [
+    {
+      "from": "audit",
+      "to": "shared-db"
+    },
+    {
+      "from": "audit",
+      "to": "shared-errors"
+    },
+    {
+      "from": "audit",
+      "to": "shared-types"
+    },
+    {
+      "from": "auth",
+      "to": "employee"
+    },
+    {
+      "from": "auth",
+      "to": "shared-auth"
+    },
+    {
+      "from": "auth",
+      "to": "shared-errors"
+    },
+    {
+      "from": "auth",
+      "to": "shared-types"
+    },
+    {
+      "from": "balance",
+      "to": "employee"
+    },
+    {
+      "from": "balance",
+      "to": "policy"
+    },
+    {
+      "from": "balance",
+      "to": "shared-date"
+    },
+    {
+      "from": "balance",
+      "to": "shared-db"
+    },
+    {
+      "from": "balance",
+      "to": "shared-errors"
+    },
+    {
+      "from": "balance",
+      "to": "shared-types"
+    },
+    {
+      "from": "employee",
+      "to": "shared-auth"
+    },
+    {
+      "from": "employee",
+      "to": "shared-db"
+    },
+    {
+      "from": "employee",
+      "to": "shared-errors"
+    },
+    {
+      "from": "employee",
+      "to": "shared-types"
+    },
+    {
+      "from": "leave",
+      "to": "audit"
+    },
+    {
+      "from": "leave",
+      "to": "balance"
+    },
+    {
+      "from": "leave",
+      "to": "employee"
+    },
+    {
+      "from": "leave",
+      "to": "notification"
+    },
+    {
+      "from": "leave",
+      "to": "policy"
+    },
+    {
+      "from": "leave",
+      "to": "shared-auth"
+    },
+    {
+      "from": "leave",
+      "to": "shared-date"
+    },
+    {
+      "from": "leave",
+      "to": "shared-db"
+    },
+    {
+      "from": "leave",
+      "to": "shared-errors"
+    },
+    {
+      "from": "leave",
+      "to": "shared-types"
+    },
+    {
+      "from": "leave",
+      "to": "validation"
+    },
+    {
+      "from": "leave-type",
+      "to": "shared-db"
+    },
+    {
+      "from": "leave-type",
+      "to": "shared-errors"
+    },
+    {
+      "from": "leave-type",
+      "to": "shared-types"
+    },
+    {
+      "from": "notification",
+      "to": "shared-db"
+    },
+    {
+      "from": "notification",
+      "to": "shared-errors"
+    },
+    {
+      "from": "notification",
+      "to": "shared-types"
+    },
+    {
+      "from": "policy",
+      "to": "leave-type"
+    },
+    {
+      "from": "policy",
+      "to": "shared-db"
+    },
+    {
+      "from": "policy",
+      "to": "shared-errors"
+    },
+    {
+      "from": "policy",
+      "to": "shared-types"
+    },
+    {
+      "from": "shared-auth",
+      "to": "shared-errors"
+    },
+    {
+      "from": "shared-auth",
+      "to": "shared-types"
+    },
+    {
+      "from": "shared-date",
+      "to": "shared-errors"
+    },
+    {
+      "from": "shared-date",
+      "to": "shared-types"
+    },
+    {
+      "from": "shared-config",
+      "to": ""
+    },
+    {
+      "from": "shared-db",
+      "to": ""
+    },
+    {
+      "from": "shared-errors",
+      "to": ""
+    },
+    {
+      "from": "shared-types",
+      "to": ""
+    },
+    {
+      "from": "status",
+      "to": ""
+    },
+    {
+      "from": "uptime",
+      "to": "shared-db"
+    },
+    {
+      "from": "validation",
+      "to": "balance"
+    },
+    {
+      "from": "validation",
+      "to": "shared-errors"
+    },
+    {
+      "from": "validation",
+      "to": "shared-types"
+    },
+    {
+      "from": "web-approvals",
+      "to": "web-employee"
+    },
+    {
+      "from": "web-approvals",
+      "to": "web-leave"
+    },
+    {
+      "from": "web-approvals",
+      "to": "web-shared-types"
+    },
+    {
+      "from": "web-auth",
+      "to": "web-infrastructure-api"
+    },
+    {
+      "from": "web-auth",
+      "to": "web-shared-types"
+    },
+    {
+      "from": "web-employee",
+      "to": "web-infrastructure-api"
+    },
+    {
+      "from": "web-employee",
+      "to": "web-shared-types"
+    },
+    {
+      "from": "web-infrastructure-api",
+      "to": "web-shared-types"
+    },
+    {
+      "from": "web-leave",
+      "to": "web-infrastructure-api"
+    },
+    {
+      "from": "web-leave",
+      "to": "web-shared-types"
+    },
+    {
+      "from": "web-presentation-components",
+      "to": "web-auth"
+    },
+    {
+      "from": "web-presentation-guards",
+      "to": "web-auth"
+    },
+    {
+      "from": "web-presentation-guards",
+      "to": "web-leave"
+    },
+    {
+      "from": "web-presentation-guards",
+      "to": "web-shared-types"
+    },
+    {
+      "from": "web-presentation-pages",
+      "to": "web-approvals"
+    },
+    {
+      "from": "web-presentation-pages",
+      "to": "web-auth"
+    },
+    {
+      "from": "web-presentation-pages",
+      "to": "web-employee"
+    },
+    {
+      "from": "web-presentation-pages",
+      "to": "web-leave"
+    },
+    {
+      "from": "web-presentation-pages",
+      "to": "web-presentation-components"
+    },
+    {
+      "from": "web-presentation-pages",
+      "to": "web-shared-date"
+    },
+    {
+      "from": "web-presentation-pages",
+      "to": "web-shared-types"
+    },
+    {
+      "from": "web-shared-date",
+      "to": ""
+    },
+    {
+      "from": "web-shared-types",
+      "to": ""
+    }
+  ],
+  "recommendedPhases": [
+    {
+      "title": "Phase 1 \u2014 Label mapping in web-leave + leave list renders labels",
+      "rationale": "Implements the dependency root first: leaveStatusLabel (the ONE total mapping, Record<LeaveStatus, string>) and displayLeaveStatusLabel (the ONE display-then-label composition) in web/src/modules/leave/leave.display.ts, exported through the module barrel (index.ts), with the new leave.display.test.ts covering all five values and the reversed case. Pairs the mapping with LeaveListPage so the reversed -> 'Cancelled' done-when lands end-to-end. Bound forcing a split: 9 files must change and the stated cap is 5 files per phase (HARNESS.json planner.maxFilesPerPhase); this phase takes exactly 5 (leave.display.ts, leave/index.ts, leave.display.test.ts, LeaveListPage.tsx, LeaveListPage.test.tsx).",
+      "estimatedFiles": 5
+    },
+    {
+      "title": "Phase 2 \u2014 Approvals and detail pages render labels",
+      "rationale": "Consumes the Phase-1 barrel export; no new module, no new dependency edge. ApprovalsPage renders displayLeaveStatusLabel on its queue rows (item.status, item.reversed) and its decided rows (view.status, false); LeaveDetailPage renders leaveStatusLabel(request.status) \u2014 the STORED status, because GET /leaves/:id carries no reversal information and stays unchanged. Both page tests updated to assert the labels. Bound forcing this second phase: the stated 5-files-per-phase cap (HARNESS.json planner.maxFilesPerPhase) \u2014 the remaining 4 files (ApprovalsPage.tsx/.test.tsx, LeaveDetailPage.tsx/.test.tsx) cannot join Phase 1 without exceeding it.",
+      "estimatedFiles": 4
+    }
+  ],
+  "architectureMdUpdate": "",
+  "architectureMdRef": ".gestalt/0ae67cbc-c97c-4fb9-9f78-cb2905b51848/4fe0acac-909e-48d0-940e-9e56e04195a3/architecture-update.md",
+  "architectureMdDigest": "dcdb3e52bc5c1b75",
+  "sqlSchemas": null,
+  "openQuestions": [],
+  "businessRules": [],
+  "authContract": "",
+  "transactionContract": "",
+  "errorResponseContract": "",
+  "notApplicable": []
+}
