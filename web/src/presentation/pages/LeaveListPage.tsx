@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { displayLeaveStatus, type ILeaveService } from '../../modules/leave/index';
+import {
+  displayLeaveStatusLabel,
+  type ILeaveService,
+} from '../../modules/leave/index';
 import type { LeaveRequestListItem } from '../../shared/types/index';
 import { formatUtcDate } from '../../shared/date/index';
 
@@ -50,7 +53,7 @@ export function LeaveListPage({ leaveService }: LeaveListPageProps) {
             <Link to={`/leaves/${request.id}`}>{request.leaveTypeCode}</Link>{' '}
             {formatUtcDate(request.startDate)} to{' '}
             {formatUtcDate(request.endDate)} —{' '}
-            {displayLeaveStatus(request.status, request.reversed)}
+            {displayLeaveStatusLabel(request.status, request.reversed)}
           </li>
         ))}
       </ul>
