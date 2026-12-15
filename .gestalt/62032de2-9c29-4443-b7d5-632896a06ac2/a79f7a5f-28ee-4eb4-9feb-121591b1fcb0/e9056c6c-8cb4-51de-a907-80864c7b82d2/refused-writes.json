@@ -1,0 +1,9 @@
+[
+  {
+    "path": "docs/ARCHITECTURE.md",
+    "reason": "insert_before_symbol: `docs/ARCHITECTURE.md` is not in this node's `produces` (AGENTS.md, docs/DECISIONS.md, docs/DOMAIN.md). A document you believe is wrong is a FINDING, not an edit.",
+    "agent": "context-agent",
+    "governance": false,
+    "proposed": "insert before `Lifecycle states`:\n\n### Human-readable leave status labels (web)\n\n**`leaveStatusLabel`** \u2014 the ONE home for human-readable leave-status labels: a pure, total function `leaveStatusLabel(status: LeaveStatus): string` in `web/src/modules/leave/leave.display.ts`, beside the unchanged `displayLeaveStatus`, re-exported through the module barrel `index.ts`. Binding labels: DRAFT \u2192 'Draft', SUBMITTED \u2192 'Submitted', APPROVED \u2192 'Approved', REJECTED \u2192 'Rejected', CANCELLED \u2192 'Cancelled'. The backing `LEAVE_STATUS_LABELS: Record<LeaveStatus, string>` is module-private and total over the enum (exactly one entry per value, compile-time exhaustiveness, no runtime fallback to the raw enum); only the total function is exported. Render-only: never persisted, never sent to any API, never written back into a view's `status` field (GP-008).\n\n**`LeaveStatusDisplay`** \u2014 the terminal value of the status render pipeline on any web surface: `{ displayedStatus: LeaveStatus; label: string }`. `displayedStatus` is the result of the existing `displayLeaveStatus(status, reversed)` rule (reversed \u2192 CANCELLED); `label` is the `leaveStatusLabel` entry for it. Realized at call sites by inline composition \u2014 `leaveStatusLabel(displayLeaveStatus(status, reversed))` \u2014 with no new exported type, following the pure-helper precedent. This names the composition order as a domain concept so no call site can label the stored status and then patch the reversal case, which would duplicate the reversal rule.\n\n"
+  }
+]
