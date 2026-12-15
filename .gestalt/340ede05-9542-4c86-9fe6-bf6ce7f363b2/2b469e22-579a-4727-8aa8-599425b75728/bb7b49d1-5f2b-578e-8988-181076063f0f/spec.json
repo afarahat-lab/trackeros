@@ -1,0 +1,129 @@
+{
+  "successCriteria": [
+    {
+      "description": "leaveStatusLabel is exported from the web-leave module's public entry point (web/src/modules/leave/index.ts) and returns the exact human label for every LeaveStatus value: DRAFT→'Draft', SUBMITTED→'Submitted', APPROVED→'Approved', REJECTED→'Rejected', CANCELLED→'Cancelled'.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The label backing map is compile-time total over LeaveStatus — an exhaustive Record keyed by the enum with an entry for every member and no runtime fallback to the raw enum value — so that adding or removing a LeaveStatus member in web-shared-types fails the web typecheck (tsc --noEmit) instead of silently rendering a raw enum value.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "A new Vitest unit test at web/src/modules/leave/leave.display.test.ts covers all five label mappings and the reversed composition: for every LeaveStatus value, the label of displayLeaveStatus(status, true) is 'Cancelled'.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The leave list page renders each row's status by composing leaveStatusLabel over the displayed status: a non-reversed row shows the label of its stored status and a reversed row shows 'Cancelled' regardless of stored status; no status label string is spelled in the page source.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The leave list page tests assert human-readable labels ('Draft'/'Submitted'/'Approved'/'Rejected' as seeded) and 'Cancelled' for a reversed row, with no remaining assertion that rendered status text equals a raw enum value (e.g. 'DRAFT', 'SUBMITTED').",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The web root's own gates pass with the phase's changes: TypeScript typecheck (tsc --noEmit) and the Vitest suite run green, including the pre-existing displayLeaveStatus tests in web/src/modules/leave/leave.service.test.ts, which must keep passing unchanged.",
+      "testable": true,
+      "layer": "integration"
+    }
+  ],
+  "constraints": [
+    "Scope is exactly the five files named in the phase (web/src/modules/leave/leave.display.ts, web/src/modules/leave/index.ts, web/src/modules/leave/leave.display.test.ts, web/src/presentation/pages/LeaveListPage.tsx, web/src/presentation/pages/LeaveListPage.test.tsx) — no API, service, web/src/shared/types, or web-approvals change; web/src/modules/leave/leave.service.test.ts is untouched.",
+    "The label map lives in exactly one place — web/src/modules/leave/leave.display.ts beside displayLeaveStatus — and no page, component, or other module spells a status label string or keeps its own copy of the mapping.",
+    "leaveStatusLabel takes a single displayed LeaveStatus (the output of displayLeaveStatus(status, reversed)), never the (status, reversed) pair; the reversal→CANCELLED projection remains owned solely by displayLeaveStatus.",
+    "displayLeaveStatus's existing logic and doc comment are unchanged; at most a note that leaveStatusLabel now sits beside it.",
+    "Label strings are exactly 'Draft', 'Submitted', 'Approved', 'Rejected', 'Cancelled' — human title-case text, never the raw enum values ('DRAFT' etc.).",
+    "The backing map constant is module-private (not exported); the only exported labelling surface is the function leaveStatusLabel, so no consumer can bypass the function or read the map directly. (The map and the exported function cannot share one identifier in the same module scope — the private const's name is the code agent's choice.)",
+    "The web SPA test file uses Vitest (the web runner per HARNESS.json/AGENTS.md), not Jest; LeaveStatus is imported from '../../shared/types/index' (web-shared-types), which this phase does not modify."
+  ],
+  "outOfScope": [
+    "ApprovalsPage and LeaveDetailPage labelling (queue rows, decided rows, stored-status detail view) — Phase 2 routes them through the same map.",
+    "Any API, service, web/src/shared/types, or web-approvals change; DashboardPage, RequestLeavePage, LoginPage and their tests are untouched.",
+    "Relocating the existing displayLeaveStatus test block out of web/src/modules/leave/leave.service.test.ts — the new leave.display.test.ts is additive and the existing block stays (the phase's 5-file bound and file list exclude a sixth file)."
+  ],
+  "ambiguities": [
+    {
+      "description": "LeaveListPage.test.tsx currently seeds only SUBMITTED and REJECTED as non-reversed statuses (plus APPROVED reversed and CANCELLED). The phase says assertions should show the human label \"('Draft'/'Submitted'/'Approved'/'Rejected' as seeded)\". Must the page tests be extended to seed and assert all four non-cancelled labels, or is relabelling the existing assertions (SUBMITTED→'Submitted', REJECTED→'Rejected', reversed APPROVED→'Cancelled', CANCELLED→'Cancelled') sufficient?",
+      "options": [
+        "Minimal: relabel existing assertions only — exhaustive label coverage already lives in the new leave.display.test.ts unit test",
+        "Extended: add DRAFT and non-reversed APPROVED fixtures so the page tests assert all four non-cancelled labels"
+      ],
+      "impactIfWrong": "low"
+    }
+  ],
+  "entityInvariants": [
+    {
+      "entity": "LeaveStatusLabel (web leave-status label map, canonical home web/src/modules/leave/leave.display.ts)",
+      "mustExistOrExtend": true,
+      "invariant": "Exhaustive over the LeaveStatus enum (all five members present, compile-time enforced), pure and stateless, presentation-only: produced at web render time only, never persisted, never sent over the wire, and never written back into any read model's status field (which stays the STORED status per GP-008)."
+    },
+    {
+      "entity": "LeaveRequestListItem (web-shared-types read model)",
+      "mustExistOrExtend": true,
+      "invariant": "Its `status` remains the STORED status and its `reversed` flag remains read-only projection input; this phase changes neither the shape nor the values of the read model — the projection to CANCELLED and the human label are applied only at render time."
+    }
+  ],
+  "interfaceConstraints": [
+    {
+      "operation": "leaveStatusLabel(status: LeaveStatus): string — exported from web/src/modules/leave/index.ts",
+      "authRule": "none — client-side pure function, no auth surface.",
+      "idempotent": true,
+      "errorSemantics": "Total over LeaveStatus: returns the label for every enum member with no error path and no runtime fallback to the raw enum value; input outside the enum is out of contract (excluded by the type system)."
+    },
+    {
+      "operation": "displayLeaveStatus(status: LeaveStatus, reversed: boolean): LeaveStatus — existing export of web/src/modules/leave/leave.display.ts",
+      "authRule": "none — client-side pure function.",
+      "idempotent": true,
+      "errorSemantics": "Unchanged public contract: pure, total over every LeaveStatus value and either boolean; remains the only owner of the reversed→CANCELLED projection, which leaveStatusLabel composes on top of."
+    }
+  ],
+  "consistencyRequirements": [
+    {
+      "requirement": "Reuse the existing LeaveStatus enum from web-shared-types as the key type of the label map — do not re-declare a parallel enum, string-literal union, or label type in web-leave.",
+      "referencePath": "web/src/shared/types/index.ts"
+    },
+    {
+      "requirement": "Export leaveStatusLabel through the module's public entry point beside the existing displayLeaveStatus export, and have pages import it only from there (modules-import-only-through-index rule) — matching the existing export block's pattern.",
+      "referencePath": "web/src/modules/leave/index.ts"
+    },
+    {
+      "requirement": "The new display unit test follows the existing web-leave Vitest conventions — imports from 'vitest', LeaveStatus from '../../shared/types/index', colocated *.test.ts beside the module file — as established by the existing module tests (which already carry a displayLeaveStatus describe block that must keep passing).",
+      "referencePath": "web/src/modules/leave/leave.service.test.ts"
+    },
+    {
+      "requirement": "LeaveListPage extends its existing import from '../../modules/leave/index' (which already brings displayLeaveStatus and ILeaveService) rather than adding a deep import into the module's internals.",
+      "referencePath": "web/src/presentation/pages/LeaveListPage.tsx"
+    }
+  ],
+  "integrationPoints": [
+    {
+      "target": "web/src/modules/leave/index.ts (web-leave public entry point)",
+      "why": "Must expose leaveStatusLabel before any page consumes it; Phase 2's ApprovalsPage and LeaveDetailPage will import it from here too."
+    },
+    {
+      "target": "web/src/presentation/pages/LeaveListPage.tsx render path (leave-list row status text)",
+      "why": "The one render site this phase reroutes from the raw displayed enum to the labelled string; it is the proof surface for the single label map."
+    },
+    {
+      "target": "web/src/shared/types/index.ts (LeaveStatus enum)",
+      "why": "Unchanged source of the enum the label map is keyed by; any future member forces a label entry here at compile time."
+    }
+  ],
+  "scope": {
+    "affectedDomains": [
+      "web-leave (leave.display.ts label map + module entry export)",
+      "web-presentation-pages (LeaveListPage render + tests)"
+    ],
+    "affectedLayers": [
+      "web frontend module/display layer",
+      "web frontend presentation layer",
+      "web frontend unit tests (Vitest)"
+    ],
+    "isBreakingChange": false,
+    "estimatedComplexity": "small"
+  }
+}
