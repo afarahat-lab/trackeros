@@ -24,6 +24,8 @@ Represents a leave record managed by the `leave` module, including leave request
 | REJECTED | Leave request has been rejected |
 | CANCELLED | Leave request has been cancelled |
 
+**Human-readable labels (web, render-time only).** The web SPA's single source of human-readable status text is `leaveStatusLabel` (`web/src/modules/leave/leave.display.ts`): a compile-time-total `Record<LeaveStatus, string>` mapping every member to its title-case label — DRAFT→'Draft', SUBMITTED→'Submitted', APPROVED→'Approved', REJECTED→'Rejected', CANCELLED→'Cancelled'. Adding or removing an enum member fails the web typecheck until the map supplies a label, so an unmapped member is a compile error, never a silent raw-enum render. The labels are pure presentation: produced at render time only, never persisted, never sent over the wire, and never written back into a read model's `status`, which stays the STORED status (GP-008). `leaveStatusLabel` takes the DISPLAYED status — the output of `displayLeaveStatus` — never the `(status, reversed)` pair; the reversed→CANCELLED projection remains owned solely by `displayLeaveStatus`.
+
 ### LeaveRequest
 
 | Field | Type | Required |
