@@ -20,3 +20,30 @@ export function displayLeaveStatus(
 ): LeaveStatus {
   return reversed ? LeaveStatus.CANCELLED : status;
 }
+
+/**
+ * The human-readable label for a leave status: the catalog relabeling a raw
+ * `LeaveStatus` enum value into the text a person reads on screen.
+ *
+ * The ONE home for this catalog, beside the reversal rule it composes with. It
+ * is a total `Record<LeaveStatus, string>` rather than a lookup with a fallback
+ * so that a status added to the enum cannot compile without a label. Like
+ * `displayLeaveStatus` it is a pure projection: it relabels nothing in storage
+ * and nothing on the wire — it is never persisted and never sent.
+ */
+const LEAVE_STATUS_LABELS: Record<LeaveStatus, string> = {
+  [LeaveStatus.DRAFT]: 'Draft',
+  [LeaveStatus.SUBMITTED]: 'Submitted',
+  [LeaveStatus.APPROVED]: 'Approved',
+  [LeaveStatus.REJECTED]: 'Rejected',
+  [LeaveStatus.CANCELLED]: 'Cancelled',
+};
+
+/**
+ * The public face of the label catalog: every valid `LeaveStatus` value returns
+ * its label. Total and total-failure-free — guaranteed by the exhaustive
+ * `Record` above — with no I/O and no failure path.
+ */
+export function leaveStatusLabel(status: LeaveStatus): string {
+  return LEAVE_STATUS_LABELS[status];
+}
