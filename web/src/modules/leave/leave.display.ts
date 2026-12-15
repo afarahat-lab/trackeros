@@ -20,3 +20,23 @@ export function displayLeaveStatus(
 ): LeaveStatus {
   return reversed ? LeaveStatus.CANCELLED : status;
 }
+
+/**
+ * Human-readable labels for each stored/displayed `LeaveStatus`, rendered by
+ * list and detail surfaces. The mapping is the module-private backing of
+ * `leaveStatusLabel`; it is total over the enum, so a missing entry is a
+ * typecheck failure rather than a runtime fallback. Labels are render-only:
+ * they are never persisted, never sent to any API, and never written back into
+ * a view's `status` field (GP-008).
+ */
+const LEAVE_STATUS_LABELS: Record<LeaveStatus, string> = {
+  [LeaveStatus.DRAFT]: 'Draft',
+  [LeaveStatus.SUBMITTED]: 'Submitted',
+  [LeaveStatus.APPROVED]: 'Approved',
+  [LeaveStatus.REJECTED]: 'Rejected',
+  [LeaveStatus.CANCELLED]: 'Cancelled',
+};
+
+export function leaveStatusLabel(status: LeaveStatus): string {
+  return LEAVE_STATUS_LABELS[status];
+}
