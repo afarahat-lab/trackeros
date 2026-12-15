@@ -71,13 +71,19 @@ to a label and totality would be bypassable); a runtime default branch for
 unknown values (masks a missing label instead of failing the build); Intl-based
 formatting (localisation machinery deliberately not introduced).
 
-Consequences: `LeaveListPage` renders the labelled composition; Phase 2 surfaces
-(`ApprovalsPage`, `LeaveDetailPage`) consume the same `leaveStatusLabel` through
-the web-leave index — no new module dependency edge beyond the recorded
-web-presentation-pages → web-leave. `displayLeaveStatus` is untouched: same
-signature, same reversed→CANCELLED rule, independently callable (a label can be
-applied to a stored status without the display rule, as the detail page does in
-Phase 2).
+Consequences: `LeaveListPage` renders the labelled composition, and so now do the
+Phase 2 surfaces (`ApprovalsPage`, `LeaveDetailPage`), consuming the same
+`leaveStatusLabel` through the web-leave index — no new module dependency edge
+beyond the recorded web-presentation-pages → web-leave. As built:
+`ApprovalsPage` labels pending rows
+`leaveStatusLabel(displayLeaveStatus(item.status, item.reversed))` and decided
+rows `leaveStatusLabel(displayLeaveStatus(view.status, false))` — display rule
+first, no reversal input on a decided row; `LeaveDetailPage` labels the STORED
+status, `leaveStatusLabel(request.status)`, because `LeaveRequestView` carries no
+`reversed` — so a reversed APPROVED request shows 'Approved' on the detail page
+while the list and the queue show 'Cancelled'. That asymmetry is decided, not a
+defect. `displayLeaveStatus` is untouched: same signature, same
+reversed→CANCELLED rule, independently callable.
 
 ---
 
