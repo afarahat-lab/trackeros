@@ -88,7 +88,7 @@ describe('LeaveListPage', () => {
     );
   });
 
-  it('renders CANCELLED for a reversed row', async () => {
+  it('renders Cancelled for a reversed row', async () => {
     const leaveService = buildLeaveService({
       list: vi.fn().mockResolvedValue([
         buildListItem({
@@ -103,11 +103,11 @@ describe('LeaveListPage', () => {
     renderPage(leaveService);
 
     const row = await screen.findByRole('listitem');
-    expect(row).toHaveTextContent(LeaveStatus.CANCELLED);
-    expect(row).not.toHaveTextContent(LeaveStatus.APPROVED);
+    expect(row).toHaveTextContent('Cancelled');
+    expect(row).not.toHaveTextContent('Approved');
   });
 
-  it('renders a non-reversed row with its own status unchanged', async () => {
+  it('renders a non-reversed row with its own status label', async () => {
     const leaveService = buildLeaveService({
       list: vi.fn().mockResolvedValue([
         buildListItem({
@@ -115,17 +115,23 @@ describe('LeaveListPage', () => {
           status: LeaveStatus.REJECTED,
           reversed: false,
         }),
+        buildListItem({
+          id: 'leave-2',
+          status: LeaveStatus.SUBMITTED,
+          reversed: false,
+        }),
       ]),
     });
 
     renderPage(leaveService);
 
-    const row = await screen.findByRole('listitem');
-    expect(row).toHaveTextContent(LeaveStatus.REJECTED);
-    expect(row).not.toHaveTextContent(LeaveStatus.CANCELLED);
+    const rows = await screen.findAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('Rejected');
+    expect(rows[0]).not.toHaveTextContent('Cancelled');
+    expect(rows[1]).toHaveTextContent('Submitted');
   });
 
-  it('renders CANCELLED for a request cancelled in place', async () => {
+  it('renders Cancelled for a request cancelled in place', async () => {
     const leaveService = buildLeaveService({
       list: vi.fn().mockResolvedValue([
         buildListItem({
@@ -139,7 +145,7 @@ describe('LeaveListPage', () => {
     renderPage(leaveService);
 
     const row = await screen.findByRole('listitem');
-    expect(row).toHaveTextContent(LeaveStatus.CANCELLED);
+    expect(row).toHaveTextContent('Cancelled');
   });
 
   it('renders a reversed request exactly once', async () => {
