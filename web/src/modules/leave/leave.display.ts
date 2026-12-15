@@ -20,3 +20,27 @@ export function displayLeaveStatus(
 ): LeaveStatus {
   return reversed ? LeaveStatus.CANCELLED : status;
 }
+
+/**
+ * The human-readable label for a leave status.
+ *
+ * The ONE home for this rule, beside `displayLeaveStatus`: pages render the
+ * label of the DISPLAY status, never the raw enum, so no page spells a label
+ * of its own and a wording change happens in exactly one place.
+ *
+ * The map is total over `LeaveStatus` — exactly one entry per value and no
+ * fallback branch — so adding a sixth status without a label is a compile
+ * error, not a runtime blank. It is a pure projection of the input: it
+ * mutates nothing, persists nothing, and depends on no role or page.
+ */
+const LEAVE_STATUS_LABELS: Record<LeaveStatus, string> = {
+  [LeaveStatus.DRAFT]: 'Draft',
+  [LeaveStatus.SUBMITTED]: 'Submitted',
+  [LeaveStatus.APPROVED]: 'Approved',
+  [LeaveStatus.REJECTED]: 'Rejected',
+  [LeaveStatus.CANCELLED]: 'Cancelled',
+};
+
+export function leaveStatusLabel(status: LeaveStatus): string {
+  return LEAVE_STATUS_LABELS[status];
+}
