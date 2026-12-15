@@ -88,7 +88,7 @@ describe('LeaveListPage', () => {
     );
   });
 
-  it('renders CANCELLED for a reversed row', async () => {
+  it('renders Cancelled for a reversed row', async () => {
     const leaveService = buildLeaveService({
       list: vi.fn().mockResolvedValue([
         buildListItem({
@@ -103,8 +103,8 @@ describe('LeaveListPage', () => {
     renderPage(leaveService);
 
     const row = await screen.findByRole('listitem');
-    expect(row).toHaveTextContent(LeaveStatus.CANCELLED);
-    expect(row).not.toHaveTextContent(LeaveStatus.APPROVED);
+    expect(row).toHaveTextContent('Cancelled');
+    expect(row).not.toHaveTextContent('Approved');
   });
 
   it('renders a non-reversed row with its own status unchanged', async () => {
@@ -121,11 +121,11 @@ describe('LeaveListPage', () => {
     renderPage(leaveService);
 
     const row = await screen.findByRole('listitem');
-    expect(row).toHaveTextContent(LeaveStatus.REJECTED);
-    expect(row).not.toHaveTextContent(LeaveStatus.CANCELLED);
+    expect(row).toHaveTextContent('Rejected');
+    expect(row).not.toHaveTextContent('Cancelled');
   });
 
-  it('renders CANCELLED for a request cancelled in place', async () => {
+  it('renders Cancelled for a request cancelled in place', async () => {
     const leaveService = buildLeaveService({
       list: vi.fn().mockResolvedValue([
         buildListItem({
@@ -139,7 +139,7 @@ describe('LeaveListPage', () => {
     renderPage(leaveService);
 
     const row = await screen.findByRole('listitem');
-    expect(row).toHaveTextContent(LeaveStatus.CANCELLED);
+    expect(row).toHaveTextContent('Cancelled');
   });
 
   it('renders a reversed request exactly once', async () => {
@@ -161,5 +161,28 @@ describe('LeaveListPage', () => {
     expect(
       screen.getAllByRole('link', { name: LeaveTypeCode.ANNUAL }),
     ).toHaveLength(1);
+  });
+
+  it('renders the human label for every stored status', async () => {
+    const leaveService = buildLeaveService({
+      list: vi.fn().mockResolvedValue([
+        buildListItem({ id: 'leave-1', status: LeaveStatus.DRAFT }),
+        buildListItem({ id: 'leave-2', status: LeaveStatus.SUBMITTED }),
+        buildListItem({ id: 'leave-3', status: LeaveStatus.APPROVED }),
+        buildListItem({ id: 'leave-4', status: LeaveStatus.REJECTED }),
+        buildListItem({ id: 'leave-5', status: LeaveStatus.CANCELLED }),
+      ]),
+    });
+
+    renderPage(leaveService);
+
+    const rows = await screen.findAllByRole('listitem');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining('Draft'),
+      expect.stringContaining('Submitted'),
+      expect.stringContaining('Approved'),
+      expect.stringContaining('Rejected'),
+      expect.stringContaining('Cancelled'),
+    ]);
   });
 });
