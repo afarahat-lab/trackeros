@@ -1,0 +1,155 @@
+{
+  "domain_entities": [
+    {
+      "name": "LeaveStatusLabel",
+      "attributes": [
+        "mapping: Record<LeaveStatus, string> — compile-time-exhaustive, exactly one entry per LeaveStatus value: DRAFT -> 'Draft', SUBMITTED -> 'Submitted', APPROVED -> 'Approved', REJECTED -> 'Rejected', CANCELLED -> 'Cancelled'",
+        "lookup: leaveStatusLabel(status: LeaveStatus): string — the single canonical pure function over the mapping, total over every LeaveStatus value, no fallback and no default branch",
+        "home: web/src/modules/leave/leave.display.ts — beside displayLeaveStatus, exported through web/src/modules/leave/index.ts (module barrel), the ONLY place a status-label literal exists in the web root"
+      ],
+      "purpose": "The human-readable label of a LeaveStatus value: the one canonical enum->label mapping every web surface renders a leave status through. Pure client-side presentation projection — it relabels nothing in storage, no API request, and no API response, exactly as displayLeaveStatus relabels nothing. Static catalog over the LeaveStatus enum (like LeaveType): no persistence, no lifecycle."
+    },
+    {
+      "name": "DisplayedLeaveStatus",
+      "attributes": [
+        "status: LeaveStatus — the projected value a surface renders; equals CANCELLED when the row is reversed, otherwise the row's stored status (the existing displayLeaveStatus output)",
+        "source: { storedStatus: LeaveStatus; reversed: boolean } — the inputs the projection is derived from; reversed is read-only projection data (LeaveRequestListItem.reversed) and is never written back to any stored field",
+        "label: string — leaveStatusLabel(status), the human-readable text actually rendered; derived per render, never cached or persisted"
+      ],
+      "purpose": "The status as a surface displays it, and the value the label is applied to. Makes the composition order explicit and single: display first (displayLeaveStatus), then label (leaveStatusLabel) — a surface never labels the stored status while a reversal is known, and never re-derives the projection locally. Derived per render; a LeaveDetailPage without reversal data is the same entity with reversed unknown, treated as false."
+    }
+  ],
+  "modules": [
+    {
+      "name": "web-shared-types",
+      "path": "web/src/shared/types/",
+      "owns": [
+        "LeaveStatus enum (DRAFT|SUBMITTED|APPROVED|REJECTED|CANCELLED) — UNCHANGED by this feature; the enum the new label map is total over",
+        "LeaveRequestView (carries status: LeaveStatus; the detail page's shape — no reversed field, unchanged)",
+        "LeaveRequestListItem (carries reversed/reversedAt — the reversal projection input the list page feeds displayLeaveStatus)"
+      ]
+    },
+    {
+      "name": "web-leave",
+      "path": "web/src/modules/leave/",
+      "owns": [
+        "leave.display.ts — the ONE home for display rules: existing displayLeaveStatus (unchanged) plus the NEW leaveStatusLabel mapping, added beside it, total over LeaveStatus (Record<LeaveStatus, string>: DRAFT→'Draft', SUBMITTED→'Submitted', APPROVED→'Approved', REJECTED→'Rejected', CANCELLED→'Cancelled')",
+        "index.ts — exports leaveStatusLabel through the module's public entry point, alongside displayLeaveStatus",
+        "leave.display.test.ts (NEW, Vitest) — unit test covering all five LeaveStatus values and the reversed case (displayLeaveStatus(APPROVED, true) → 'Cancelled')"
+      ]
+    },
+    {
+      "name": "web-presentation-pages",
+      "path": "web/src/presentation/pages/",
+      "owns": [
+        "LeaveListPage.tsx (+ .test.tsx) — renders leaveStatusLabel(displayLeaveStatus(request.status, request.reversed)); a reversed row shows 'Cancelled'",
+        "ApprovalsPage.tsx (+ .test.tsx) — queue rows: leaveStatusLabel(displayLeaveStatus(item.status, item.reversed)); decided rows: leaveStatusLabel(displayLeaveStatus(view.status, false))",
+        "LeaveDetailPage.tsx (+ .test.tsx) — renders leaveStatusLabel(displayLeaveStatus(request.status, false)): labels the STORED status, because GET /leaves/:id carries no reversed and stays unchanged"
+      ]
+    }
+  ],
+  "dependency_map": [
+    {
+      "from_": "audit",
+      "to": "shared-db, shared-errors, shared-types"
+    },
+    {
+      "from_": "auth",
+      "to": "employee, shared-auth, shared-errors, shared-types"
+    },
+    {
+      "from_": "balance",
+      "to": "employee, policy, shared-date, shared-db, shared-errors, shared-types"
+    },
+    {
+      "from_": "employee",
+      "to": "shared-auth, shared-db, shared-errors, shared-types"
+    },
+    {
+      "from_": "leave",
+      "to": "audit, balance, employee, notification, policy, shared-auth, shared-date, shared-db, shared-errors, shared-types, validation"
+    },
+    {
+      "from_": "leave-type",
+      "to": "shared-db, shared-errors, shared-types"
+    },
+    {
+      "from_": "notification",
+      "to": "shared-db, shared-errors, shared-types"
+    },
+    {
+      "from_": "policy",
+      "to": "leave-type, shared-db, shared-errors, shared-types"
+    },
+    {
+      "from_": "shared-auth",
+      "to": "shared-errors, shared-types"
+    },
+    {
+      "from_": "shared-date",
+      "to": "shared-errors, shared-types"
+    },
+    {
+      "from_": "uptime",
+      "to": "shared-db"
+    },
+    {
+      "from_": "validation",
+      "to": "balance, shared-errors, shared-types"
+    },
+    {
+      "from_": "web-approvals",
+      "to": "web-employee, web-leave, web-shared-types"
+    },
+    {
+      "from_": "web-auth",
+      "to": "web-infrastructure-api, web-shared-types"
+    },
+    {
+      "from_": "web-employee",
+      "to": "web-infrastructure-api, web-shared-types"
+    },
+    {
+      "from_": "web-infrastructure-api",
+      "to": "web-shared-types"
+    },
+    {
+      "from_": "web-leave",
+      "to": "web-infrastructure-api, web-shared-types"
+    },
+    {
+      "from_": "web-presentation-components",
+      "to": "web-auth"
+    },
+    {
+      "from_": "web-presentation-guards",
+      "to": "web-auth, web-leave, web-shared-types"
+    },
+    {
+      "from_": "web-presentation-pages",
+      "to": "web-approvals, web-auth, web-employee, web-leave, web-presentation-components, web-shared-date, web-shared-types"
+    }
+  ],
+  "recommended_phases": [
+    {
+      "title": "Phase 1 — Label mapping in web-leave + leave list renders it",
+      "rationale": "Innermost dependency first: add leaveStatusLabel beside displayLeaveStatus in web/src/modules/leave/leave.display.ts (Record<LeaveStatus, string>, total over the enum), export it from web/src/modules/leave/index.ts, and add the NEW web/src/modules/leave/leave.display.test.ts (Vitest) covering all five values plus the reversed case (leaveStatusLabel(displayLeaveStatus(LeaveStatus.APPROVED, true)) === 'Cancelled'). Then the leave list consumes it: web/src/presentation/pages/LeaveListPage.tsx renders leaveStatusLabel(displayLeaveStatus(request.status, request.reversed)) and LeaveListPage.test.tsx asserts 'Cancelled' for a reversed row and 'Rejected' for a non-reversed one — delivering the reversed-shows-'Cancelled' acceptance criterion in the same phase as the mapping it depends on. Files (5): leave.display.ts, index.ts, leave.display.test.ts, LeaveListPage.tsx, LeaveListPage.test.tsx.",
+      "estimated_files": 5
+    },
+    {
+      "title": "Phase 2 — Approvals page (queue + decided rows) and detail page render the label",
+      "rationale": "Bound that forces this phase: the stated at-most-5-files-per-phase limit — the feature touches 9 files and Phase 1 already holds 5, so the remaining four cannot join it. Ordered after Phase 1 by dependency (both pages consume the mapping delivered there). web/src/presentation/pages/ApprovalsPage.tsx routes its queue rows through leaveStatusLabel(displayLeaveStatus(item.status, item.reversed)) and its decided rows through leaveStatusLabel(displayLeaveStatus(view.status, false)); ApprovalsPage.test.tsx flips its raw-enum assertions (LeaveStatus.CANCELLED/APPROVED/REJECTED) to the label strings. web/src/presentation/pages/LeaveDetailPage.tsx renders leaveStatusLabel(displayLeaveStatus(request.status, false)) — the stored status, since GET /leaves/:id carries no reversed and stays unchanged; LeaveDetailPage.test.tsx updates 'Status: SUBMITTED' to 'Status: Submitted'. No page spells a label literal. Files (4): ApprovalsPage.tsx, ApprovalsPage.test.tsx, LeaveDetailPage.tsx, LeaveDetailPage.test.tsx.",
+      "estimated_files": 4
+    }
+  ],
+  "architecture_md_update": "",
+  "architecture_md_ref": ".gestalt/bec1c36d-0941-4b53-9d12-62de3c0d81e9/134ef8d3-47cc-45a9-909b-64aecbf2292b/architecture-update.md",
+  "architecture_md_digest": "8917f2308fd36044",
+  "sql_schemas": null,
+  "open_questions": [],
+  "business_rules": [],
+  "auth_contract": "",
+  "transaction_contract": "",
+  "error_response_contract": "",
+  "not_applicable": []
+}
