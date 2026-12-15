@@ -1,0 +1,129 @@
+{
+  "successCriteria": [
+    {
+      "description": "ApprovalsPage queue rows render the Phase-1 label composition: a pending row whose read model carries stored status SUBMITTED with reversed=true displays 'Cancelled' and does NOT display 'Submitted' or the raw 'SUBMITTED'; a pending row with reversed=false displays 'Submitted'. Verifiable in ApprovalsPage.test.tsx under Vitest.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "ApprovalsPage decided rows render the composition with reversed=false: after approve, the replaced row shows 'Approved'; after reject, it shows 'Rejected'; no status cell anywhere on the page renders a raw LeaveStatus enum value ('APPROVED'/'REJECTED'/'SUBMITTED'/'DRAFT'/'CANCELLED'). Existing decide-flow tests (no re-fetch, buttons removed, employee name kept) still pass unchanged.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "LeaveDetailPage renders the STORED status's label via the Phase-1 mapping: the status paragraph shows 'Status: Draft' for a DRAFT view and, after a successful submit action, 'Status: Submitted' without a manual reload (getById still called once). displayLeaveStatusLabel is NOT used on this page — no reversal projection is applied or invented client-side, since the single-read view model carries no reversal information.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "Import discipline: both pages obtain leaveStatusLabel / displayLeaveStatusLabel ONLY via the web-leave barrel ('../../modules/leave/index'); no page or page test imports '../../modules/leave/leave.display' directly; ApprovalsPage's import is updated so no unused import of the old display function remains (ESLint-clean). Verifiable by grep + tsc --noEmit + lint.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "Both test files keep their existing structure and helpers (ApprovalsPage: buildQueueItem/buildView/buildApprovalsService/renderPage; LeaveDetailPage: buildView/buildProfile/buildLeaveService/buildApiClient/renderPage) and every assertion that previously expected a raw enum value now expects the label instead; the web Vitest suite and web typecheck (tsc --noEmit) pass with these updates.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "Scope containment: web/src/modules/leave/leave.display.ts, web/src/modules/leave/index.ts, web/src/modules/leave/leave.display.test.ts, web/src/presentation/pages/LeaveListPage.tsx, web/src/presentation/pages/LeaveListPage.test.tsx and web/src/shared/types/index.ts are byte-unchanged by this phase (diff shows no modification); only the four files named in the phase scope change.",
+      "testable": true,
+      "layer": "unit"
+    }
+  ],
+  "constraints": [
+    "No new module, no new dependency edge, no new npm dependency: this phase only consumes the existing Phase-1 barrel export over the already-recorded web-presentation-pages → web-leave edge (reconciled.json dependency map).",
+    "Exactly the four files named in the phase scope change (ApprovalsPage.tsx, ApprovalsPage.test.tsx, LeaveDetailPage.tsx, LeaveDetailPage.test.tsx). Phase-1-owned files (leave.display.ts, leave/index.ts, leave.display.test.ts, LeaveListPage.tsx/.test.tsx) and web/src/shared/types/index.ts are read-only.",
+    "Rendering is a pure read-time projection: the displayed/labelled status is never written back into component state, a service call, or storage — the stored status stays the stored status (GP-008 lifecycle immutability). No call site re-spells the display-then-label composition or re-declares a status→label mapping; pages obtain labels only by calling the Phase-1 functions.",
+    "No behaviour change beyond label rendering: no change to IApprovalsService, ILeaveService, IApiClient or any module's public surface; no new network call, no change to action handling, error surfacing, loading/empty states, or routing in either page.",
+    "Web tests remain Vitest + Testing Library (never Jest) with strict TypeScript; existing test structure, helper factories and render wrappers are preserved — only status-text expectations change."
+  ],
+  "outOfScope": [
+    "Any backend or contract change: no endpoint modification (GET /leaves/:id stays as-is), no `reversed` added to LeaveRequestView, no change to IApprovalsService/ILeaveService/IApiClient, no new network call.",
+    "Any change to Phase-1-owned files: web/src/modules/leave/leave.display.ts, web/src/modules/leave/index.ts, web/src/modules/leave/leave.display.test.ts, web/src/presentation/pages/LeaveListPage.tsx and LeaveListPage.test.tsx.",
+    "Any surface or mapping not named in this phase: DashboardPage, RequestLeavePage, LoginPage, guards/components, label mappings for non-status enums (LeaveTypeCode, EmployeeRole, EmploymentStatus), and the mobile client.",
+    "New dependencies, new modules, or new dependency edges; also any refactor of the pages beyond the status-render swap and the corresponding test expectation updates."
+  ],
+  "ambiguities": [],
+  "entityInvariants": [
+    {
+      "entity": "DisplayedLeaveStatus (web render-time value object, reconciled.json)",
+      "mustExistOrExtend": true,
+      "invariant": "The label any surface renders for a leave request's status equals leaveStatusLabel(displayLeaveStatus(storedStatus, reversed)) — the reversal projection applied FIRST, then labelled, so a reversed row renders 'Cancelled' while its stored status stays APPROVED. The composition order lives only inside displayLeaveStatusLabel; the stored status is never mutated by rendering (GP-008)."
+    },
+    {
+      "entity": "LeaveRequestView (web/src/shared/types/index.ts)",
+      "mustExistOrExtend": true,
+      "invariant": "Carries no `reversed` attribute and gains none in this phase: the detail surface renders the label of its STORED status only (leaveStatusLabel(request.status)); no client-side reversal projection is applied, defaulted-from-thin-air, or inferred for the single-read view."
+    },
+    {
+      "entity": "LeaveStatusLabel mapping (leaveStatusLabel in web/src/modules/leave/leave.display.ts)",
+      "mustExistOrExtend": true,
+      "invariant": "Remains the ONE total Record<LeaveStatus, string> over all five values (DRAFT→'Draft', SUBMITTED→'Submitted', APPROVED→'Approved', REJECTED→'Rejected', CANCELLED→'Cancelled'); this phase consumes it as-is and never shadows, re-declares, or partially re-implements it in a page or test."
+    }
+  ],
+  "interfaceConstraints": [
+    {
+      "operation": "Consume leaveStatusLabel / displayLeaveStatusLabel via the web-leave module barrel (web/src/modules/leave/index.ts)",
+      "authRule": "None — pure client-side render-time functions; no identity, no network, no persistence.",
+      "idempotent": true,
+      "errorSemantics": "Pure and total over every LeaveStatus value and either boolean, with no error path; the composition order (display first, then label) is owned by displayLeaveStatusLabel and must not be re-spelled at any call site."
+    },
+    {
+      "operation": "Single leave read used by LeaveDetailPage (existing GET /leaves/:id via ILeaveService.getById)",
+      "authRule": "Unchanged existing endpoint authorization; this phase adds no endpoint, no role, and no parameter.",
+      "idempotent": true,
+      "errorSemantics": "Unchanged: existing 404/401/403 semantics and ApiError.message surfaced verbatim; the page must keep working with a view model that carries no reversal information — it must not depend on a `reversed` field being added."
+    },
+    {
+      "operation": "Approvals read models consumed by ApprovalsPage (IApprovalsService.getQueue → ApprovalsQueueItem; IApprovalsService.decide → LeaveRequestView)",
+      "authRule": "Unchanged: /approvals stays behind RequireAuth + RequireApprover; this phase adds no endpoint and no role check.",
+      "idempotent": true,
+      "errorSemantics": "Unchanged: queue item carries `reversed` (input to the display rule on pending rows); the decide response is a LeaveRequestView with no reversal field, so decided rows render with reversed=false; existing error/empty/loading states and inline re-render without re-fetch are preserved."
+    }
+  ],
+  "consistencyRequirements": [
+    {
+      "requirement": "Match the Phase-1 consumption pattern exactly: named imports of the label symbols from the module barrel ('../../modules/leave/index'), the same way LeaveListPage.tsx imports displayLeaveStatusLabel — never a direct import of leave.display.ts, and no leftover unused import of displayLeaveStatus in ApprovalsPage.",
+      "referencePath": "web/src/presentation/pages/LeaveListPage.tsx"
+    },
+    {
+      "requirement": "Label semantics must come from the Phase-1 definitions and match them exactly: leaveStatusLabel's five exact strings and displayLeaveStatusLabel's display-then-label order as documented in leave.display.ts; pages and tests must not re-derive, re-spell, or duplicate either.",
+      "referencePath": "web/src/modules/leave/leave.display.ts"
+    },
+    {
+      "requirement": "Test assertions must follow the Phase-1 assertion pattern in LeaveListPage.test.tsx: for a reversed row assert the label 'Cancelled' is shown AND the stored status's own label ('Submitted'/'Approved') is absent — not merely that the raw enum string is gone, which would make the negative assertion vacuous after this change; non-reversed rows assert their own label with 'Cancelled' absent.",
+      "referencePath": "web/src/presentation/pages/LeaveListPage.test.tsx"
+    },
+    {
+      "requirement": "The barrel stays the module's only public surface (AGENTS.md Architecture rule 1): this phase adds no export to it and imports nothing from any leave module file other than index.ts; the existing export list of index.ts is left untouched.",
+      "referencePath": "web/src/modules/leave/index.ts"
+    }
+  ],
+  "integrationPoints": [
+    {
+      "target": "web/src/modules/leave/index.ts — the Phase-1 barrel exporting leaveStatusLabel and displayLeaveStatusLabel",
+      "why": "The sole Phase-1 output this phase consumes; both pages must obtain their label symbols here and nowhere else."
+    },
+    {
+      "target": "web/src/shared/types/index.ts — LeaveStatus and LeaveRequestView (read-only)",
+      "why": "Type source for the statuses being labelled; LeaveRequestView's lack of a `reversed` field is what forces the detail page to use the stored-status mapping only."
+    },
+    {
+      "target": "web/src/modules/approvals/index.ts — IApprovalsService and ApprovalsQueueItem",
+      "why": "ApprovalsPage's existing data source; its queue item carries `reversed` (used on pending rows) and decide returns a LeaveRequestView (rendered with reversed=false). Unchanged by this phase."
+    }
+  ],
+  "scope": {
+    "affectedDomains": [
+      "web-frontend (presentation pages: approvals queue, leave detail)",
+      "web-leave module (barrel consumption only)"
+    ],
+    "affectedLayers": [
+      "web presentation layer (web/src/presentation/pages)",
+      "web test layer (Vitest component tests)"
+    ],
+    "isBreakingChange": false,
+    "estimatedComplexity": "small"
+  }
+}
