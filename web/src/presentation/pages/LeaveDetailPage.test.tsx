@@ -256,10 +256,28 @@ describe('LeaveDetailPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Status: SUBMITTED')).toBeInTheDocument();
+      expect(screen.getByText('Status: Submitted')).toBeInTheDocument();
     });
     expect(submit).toHaveBeenCalledWith('leave-1');
     expect(getById).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders a stored CANCELLED status as Cancelled', async () => {
+    const getById = vi
+      .fn()
+      .mockResolvedValue(buildView({ status: LeaveStatus.CANCELLED }));
+    const leaveService = buildLeaveService({ getById });
+    const employeeService = buildEmployeeService(
+      vi
+        .fn()
+        .mockResolvedValue(
+          buildProfile({ id: 'emp-1', role: EmployeeRole.EMPLOYEE }),
+        ),
+    );
+
+    renderPage(leaveService, employeeService);
+
+    expect(await screen.findByText('Status: Cancelled')).toBeInTheDocument();
   });
 
   it('surfaces the API error message when an action fails', async () => {
