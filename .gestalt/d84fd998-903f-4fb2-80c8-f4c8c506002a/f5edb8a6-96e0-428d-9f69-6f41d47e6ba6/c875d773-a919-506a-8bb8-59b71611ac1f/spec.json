@@ -1,0 +1,152 @@
+{
+  "successCriteria": [
+    {
+      "description": "src/modules/leave/leave.model.ts declares LeaveRequestListItem as exactly the canonical 18-field shape (id, employeeId, employeeName, leaveTypeCode, startDate, endDate, requestedDays, reason, status, approverId, approvalComment, submittedAt, decidedAt, cancelledBy, cancelledAt, reversesRequestId, reversed, reversedAt) with the ratified member types: employeeName string | null; status the STORED LeaveStatus; reversesRequestId string | null (always null on list rows); reversed boolean; reversedAt string | null; and — per the reconciled entity, confirmed by the chief-architect ruling — startDate/endDate as string (ISO-8601 UTC) and submittedAt/decidedAt/cancelledAt as string | null (ISO-8601 UTC), NOT Date. The type stays module-local to leave (exported only via the leave barrel), never promoted to src/shared/types/.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "ILeaveRepository.findByQuery is the ONE list row read and returns ONE row per request: rows whose reverses_request_id is non-null are excluded; reversed is true iff a reversal row references the request (1:1 via the UNIQUE reverses_request_id backstop); reversedAt is that REVERSAL row's cancelled_at as an ISO-8601 UTC string, null when not reversed; the ?status= filter matches the STORED lr.status (a reversed request — stored APPROVED — is returned by ?status=APPROVED, not ?status=CANCELLED); rows are ordered by start_date descending; LIMIT/OFFSET page requests, not rows-including-reversals (a reversed request consumes one page slot, not two); no SUM of leave days anywhere in the read.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "ILeaveService.list(actor, params) enforces role-scoped visibility (EMPLOYEE → own rows only; MANAGER → own + direct reports, one level; ADMIN → all) and then enriches employeeName via exactly one IEmployeeService.getEmployeeNamesByIds call over the DISTINCT employeeIds of the returned rows; an id the lookup does not resolve maps to employeeName null (never an error, and the leave module never composes a name itself). The operation is read-only: it performs no writes, opens no transaction, and forwards no PoolClient.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The GET /leaves route handler does nothing but resolve the actor and parse the query before delegating to the service — no business logic, no SQL, no role branch — and getById, getHistory and the cancel/reversal write path behave exactly as before (GP-008 immutability: the reversal row stays in the database and in the audit trail; the single-read keeps the row's own stored status).",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "tests/unit/modules/leave/leave.routes.test.ts gains route-level Jest coverage of the reversal-aware list: (a) GET /leaves returns ONE row per request — a cancelled-after-approval request appears exactly once with reversed true, reversedAt as an ISO-8601 UTC string, employeeName present, and its STORED status still APPROVED; (b) ?status=CANCELLED matches only the stored value while the reversed request is returned under ?status=APPROVED; (c) the reversal row is still reachable via the per-request history read — 200 with the CANCEL entry whose entityId is the ORIGINAL request id; (d) an empty list is 200 with [].",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The existing service-level coverage in tests/unit/modules/leave/leave.service.test.ts — including 'returns one row per request with the reversal projection on the original' — passes with NO assertion edits; any change to that file is limited to the fakes' row projection matching the ratified string typings of LeaveRequestListItem (the same explicit ISO-8601 conversion the real repository performs).",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The project verification gate passes end to end: strict TypeScript build (npm run build / tsc --noEmit) compiles with the ratified LeaveRequestListItem typings (including the fakes that implement ILeaveRepository/ILeaveService), and the full Jest suite runs green with the extended route tests included.",
+      "testable": true,
+      "layer": "unit"
+    }
+  ],
+  "constraints": [
+    "Ratify in place: the slice is already implemented — corrections are limited to drift from the pinned contract (notably the LeaveRequestListItem date-field typings per the reconciled entity and the chief-architect ruling). No redesign, no re-typing of the persisted LeaveRequest entity (it stays Date-typed and UNCHANGED), no new endpoint, no schema/migration change, no new dependency.",
+    "GP-008 on the read path: the backend never rewrites the stored status by reversal-awareness — the reversed→CANCELLED relabel is a client display projection (Phases 3–4), the reversal row stays in the database and in the audit trail, and the single-request read keeps showing the row's own stored status.",
+    "The reversal exclusion lives ONLY in the repository's list row read (reverses_request_id IS NULL) — no second exclusion in the service or routes, no page-level or service-level reversal filtering, and no SUM of leave days anywhere in the read path.",
+    "Transaction boundaries (AGENTS.md Architecture rule 5): the list read is read-only — the service opens no transaction, imports no pool/client/module-level db helper, and forwards no PoolClient; repository methods keep the client as the optional LAST parameter with shared-pool fallback; withTransaction stays off the repository and the existing IUnitOfWork write path is untouched.",
+    "GP-005/GP-001/GP-004: role scoping is enforced in the service, never inline in the route; all data access goes through the repository interface; the name enrichment exposes only the display name — no employee column beyond it (e.g. passwordHash) may reach the list row, the wire, or the logs.",
+    "Error contract unchanged (src/shared/errors + the route's sendError path): an empty list is 200 [] (never an error); invalid query params are 400 VALIDATION; a missing/invalid actor is 401 UNAUTHORIZED; no new status code is introduced.",
+    "Tests are Jest (API) — no Vitest under src/ or tests/; route tests inject the fake through the existing seam (the fastify instance's decorated leaveService), never by rewiring production wiring; and no Phase 2+ file is touched: src/modules/employee/* internals are unchanged (the IEmployeeService.getEmployeeNamesByIds SIGNATURE is pinned) and no web/ file is modified."
+  ],
+  "outOfScope": [
+    "Phase 2: the batched IEmployeeRepository.findNamesByIds and the N+1 findById-loop swap inside EmployeeService.getEmployeeNamesByIds — this phase consumes the existing interface method as-is; the enrichment being \"one call over DISTINCT ids\" does not require the employee module's internals to be batched yet.",
+    "Phases 3–4: all web/ changes — the web shared wire types, displayLeaveStatus and the module barrel export, the approvals queue's name/reversed copying, and the LeaveListPage/ApprovalsPage rendering. No web file is touched here.",
+    "Any change to getById, getHistory, the cancel/reversal write path, the DB schema or migrations, or the single-request read's status semantics — GP-008 immutability leaves them byte-identical; only drift correction inside the four ratified leave-module sources is allowed.",
+    "A new repository-level/integration test against a real PostgreSQL instance: the findByQuery SQL is ratified by inspection against the pinned contract, with its semantics mirrored by the service-level fake; the phase's WRITE commitment is the route-level Jest coverage only.",
+    "The dashboard (it renders leave BALANCES, not requests), any new endpoint, any new role or PUBLIC_PATHS change, and any client-side reversal inference — the backend ships the STORED status and the reversed/reversedAt projection only."
+  ],
+  "ambiguities": [],
+  "entityInvariants": [
+    {
+      "entity": "LeaveRequestListItem",
+      "mustExistOrExtend": true,
+      "invariant": "The one-row-per-request list projection of a leave request: exactly one row per request (reversal rows are never listed); status is the STORED LeaveStatus, never rewritten by reversal-awareness (a reversed request's row still reads APPROVED, and ?status= filters match this stored value); reversesRequestId is always null on list rows because reversal rows are excluded; reversed is true iff a reversal row references the request (1:1 via the UNIQUE reverses_request_id backstop); reversedAt is the REVERSAL row's cancelledAt as ISO-8601 UTC, null when not reversed; employeeName is the requester's display name resolved server-side, null when the lookup cannot resolve the id (never an error). Never persisted, never returned by the single-request read; the reversed→CANCELLED relabel is a client display projection, not a field of this entity."
+    },
+    {
+      "entity": "LeaveRequest",
+      "mustExistOrExtend": true,
+      "invariant": "Existing canonical entity, UNCHANGED by this phase (GP-008): APPROVED is terminal and immutable — status, approverId, approvalComment and decidedAt are never written once APPROVED. A cancelled-after-approval request is TWO rows: the untouched APPROVED original plus a CANCELLED LeaveRequestReversal row (a domain ROLE of LeaveRequest, born CANCELLED, terminal and inert) paired by reversesRequestId; the reversal row remains in the database and in the audit trail, and the list read projects it onto the original's row as reversed/reversedAt rather than listing it."
+    }
+  ],
+  "interfaceConstraints": [
+    {
+      "operation": "ILeaveRepository.findByQuery(params: LeaveRequestQueryParams, client?: PoolClient): Promise<LeaveRequestListItem[]> — the ONE list row read (reversal-row exclusion + reversed/reversedAt derivation + stored-status filter + start_date DESC ordering + request-counting LIMIT/OFFSET). The client is the optional LAST parameter, falling back to the shared pool when omitted; the read issues no writes.",
+      "authRule": "Caller authorization (role-scoped visibility) is applied by the SERVICE before the repository is reached; the repository read itself is role-agnostic.",
+      "idempotent": true,
+      "errorSemantics": "Read-only: no error of its own beyond propagating caller errors; returns [] for no matches."
+    },
+    {
+      "operation": "ILeaveService.list(actor: LeaveActor, params: LeaveRequestQueryParams): Promise<LeaveRequestListItem[]> — role-scoped visibility plus employeeName enrichment over the DISTINCT employeeIds via IEmployeeService.getEmployeeNamesByIds; read-only, opens no transaction, forwards no PoolClient.",
+      "authRule": "EMPLOYEE sees own rows, MANAGER own + direct reports (one level), ADMIN all; an unauthenticated or invalid actor is rejected (Unauthorized/Forbidden per the shared errors) before any read.",
+      "idempotent": true,
+      "errorSemantics": "Read-only and total: an empty result is [] (never an error); an unresolvable employeeId yields employeeName null, never a thrown error."
+    },
+    {
+      "operation": "The leave list read endpoint (GET /leaves): handler is resolveActor + query parsing only — no business logic, no SQL, no role branch — returning the enriched LeaveRequestListItem rows verbatim.",
+      "authRule": "Actor resolved at the boundary (resolveActor); role scoping delegated entirely to the service — no role branch in the handler (GP-005).",
+      "idempotent": true,
+      "errorSemantics": "200 with the row array on success; empty list is 200 []; invalid query params → 400 VALIDATION; missing/invalid actor → 401 UNAUTHORIZED; errors mapped via the shared AppError contract ({ error, code })."
+    },
+    {
+      "operation": "IEmployeeService.getEmployeeNamesByIds(ids: string[]): Promise<Map<string, string>> — consumed by LeaveService.list with its UNCHANGED signature (the seam Phase 2 optimizes behind); this phase must not alter it.",
+      "authRule": "Consumed by the leave service after role scoping; the employee module owns the display-name policy (firstName + ' ' + lastName) — the leave module never composes a name.",
+      "idempotent": true,
+      "errorSemantics": "Ids matching no employee are simply absent from the returned Map (no error); the leave module maps those to null employeeName."
+    }
+  ],
+  "consistencyRequirements": [
+    {
+      "requirement": "The LeaveRequestListItem shape must match the reconciled architecture's canonical entity field-for-field — same 18 fields, same names, same types (including startDate/endDate as string ISO-8601 UTC and submittedAt/decidedAt/cancelledAt as string | null per the chief-architect ruling) — and must remain owned by module `leave` (declared in leave.model.ts, consumed via the leave barrel), never promoted to src/shared/types/.",
+      "referencePath": ".gestalt/d84fd998-903f-4fb2-80c8-f4c8c506002a/architecture/reconciled.json"
+    },
+    {
+      "requirement": "The list read must reuse the shared canonical values rather than re-declaring them: LeaveStatus, LeaveTypeCode and LeaveRequestQueryParams as the param/row types, and the shared requestedDays helper as the only day-count derivation — no local copy, no re-derived count.",
+      "referencePath": "src/shared/types/index.ts"
+    },
+    {
+      "requirement": "Route error handling must reuse the shared error contract — AppError subclasses carrying statusCode + code, mapped through the existing sendError path — so the list read's 400/401 responses are indistinguishable in shape from the other leave endpoints; no ad-hoc error object.",
+      "referencePath": "src/shared/errors/index.ts"
+    },
+    {
+      "requirement": "findByQuery must follow the same client-passing convention as its sibling methods in the same interface (create/findById/update/findByReversesRequestId): the PoolClient is the optional LAST parameter and the shared pool is the fallback — no different pattern for the list read.",
+      "referencePath": "src/modules/leave/leave.repository.ts"
+    },
+    {
+      "requirement": "The service test's FakeLeaveRepository.findByQuery must keep mirroring the real SQL's semantics (reversal-row exclusion, reversed/reversedAt projection from the reversal row's cancelledAt, stored-status filter) so the fake and the query cannot drift; with the ratified string typings its row projection performs the same explicit ISO-8601 conversion the real repository does, and the existing 'returns one row per request with the reversal projection on the original' assertions pass unchanged.",
+      "referencePath": "tests/unit/modules/leave/leave.service.test.ts"
+    },
+    {
+      "requirement": "The new route-level tests must inject the fake ILeaveService through the existing seam the file already uses (the fastify instance's decorated leaveService + the preHandler that stamps request.user), matching the established pattern — no production wiring changed for testability, and the new GET /leaves fixtures must be LeaveRequestListItem-shaped (string dates, reversed/reversedAt/employeeName present).",
+      "referencePath": "tests/unit/modules/leave/leave.routes.test.ts"
+    }
+  ],
+  "integrationPoints": [
+    {
+      "target": "leave → employee (src/modules/employee barrel): LeaveService.list consumes IEmployeeService.getEmployeeNamesByIds for name enrichment and getEmployeesByManagerId for MANAGER one-level scoping — the seam Phase 2 batches behind, so the signature is consumed as-is.",
+      "why": "The list row's employeeName travels from this lookup; any signature or semantics drift breaks both the enrichment and Phase 2's planned optimization."
+    },
+    {
+      "target": "leave → shared/db (IUnitOfWork/PgUnitOfWork): the list read opens no transaction; the existing unit-of-work wiring for the write path (create/submit/approve/reject/cancel) must remain untouched.",
+      "why": "Keeps the read path transaction-free per the phase contract and AGENTS.md rule 5 while preserving the service-owned write boundaries."
+    },
+    {
+      "target": "Route ↔ service seam: the fastify instance's decorated leaveService is the injection point the new route tests use (existing pattern in tests/unit/modules/leave/leave.routes.test.ts).",
+      "why": "The coverage gap this phase fills is at the HTTP boundary; the seam lets the reversal-aware list be asserted through app.inject without touching production wiring."
+    },
+    {
+      "target": "leave → audit (getHistory → auditService.getByEntity): the reversal row's continued reachability is asserted through the existing per-request history read, which this phase must not change.",
+      "why": "Route coverage (c) proves GP-008 wire honesty — the CANCEL entry whose entityId is the ORIGINAL request id is still returned after the list read excludes reversal rows."
+    }
+  ],
+  "scope": {
+    "affectedDomains": [
+      "leave"
+    ],
+    "affectedLayers": [
+      "data-access (leave.repository)",
+      "service (leave.service)",
+      "HTTP boundary (leave.routes)",
+      "model/wire projection (leave.model)",
+      "tests (Jest unit, route + service)"
+    ],
+    "isBreakingChange": false,
+    "estimatedComplexity": "small"
+  }
+}
