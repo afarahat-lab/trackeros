@@ -128,3 +128,26 @@ available.**
    of the initial migration is NOT audited against the documented schema as part of this feature.
 
 The existing cancellation audit entry is unchanged in shape.
+
+## CLARIFY-009..010 — Status labels on the web surfaces
+
+Date: 2026-12-16
+Status: Accepted (feature `9e76b176`; owner rulings `c6e86368` and `0b1faeeb`)
+Context: The web leave list and the manager's approvals queue rendered the raw `LeaveStatus` enum
+value (`APPROVED`, `CANCELLED`, ...) as status text. Feature `9e76b176` adds a label map
+(`LeaveStatusLabel` / `leaveStatusLabel` in `web/src/modules/leave/leave.display.ts`) and renders
+`leaveStatusLabel(displayLeaveStatus(status, reversed))` on those two surfaces. Labels are
+render-time only — never persisted, never sent over the wire, never a `?status=` value, never an
+input to decision logic. Two questions needed owner rulings first:
+
+9. **The English label strings are final; there is no localization layer** (ruling `c6e86368`).
+   'Draft', 'Submitted', 'Approved', 'Rejected' and 'Cancelled' are not placeholders awaiting
+   locale keys: no i18n scaffolding, no locale parameter, and no second locale-shaped label
+   source may be introduced, and the map need not anticipate locale keys. ("Native pilot" was a
+   platform measurement, not a localization pilot.)
+
+10. **`GET /leaves/:id` is not extended with reversal information** (ruling `0b1faeeb`); that is a
+    future feature. The resulting asymmetry is accepted for now: the leave LIST renders a
+    reversed request as 'Cancelled' (the display rule relabels a reversed row), while the
+    original row's own DETAIL page keeps showing its STORED status — raw enum text today, the
+    detail page being outside the phases built so far — so it never reads 'Cancelled' there.
