@@ -1,0 +1,331 @@
+{
+  "domain_entities": [
+    {
+      "name": "LeaveRequestListItem",
+      "attributes": [
+        "id: string — the leave request id (UUID, GP-007)",
+        "employeeId: string — the requester's employee id (UUID)",
+        "employeeName: string | null — the requester's display name, resolved server-side in one batch via the employee module's canonical display-name policy (firstName + ' ' + lastName, via getEmployeeNamesByIds); null when the lookup cannot resolve the id; never composed by the leave module or the client",
+        "leaveTypeCode: LeaveTypeCode — annual | sick | emergency | unpaid | maternity | paternity",
+        "startDate: Date (backend projection) / ISO-8601 string (wire) — inclusive",
+        "endDate: Date (backend projection) / ISO-8601 string (wire) — inclusive",
+        "requestedDays: number — the canonical inclusive day count (endDate - startDate + 1), copied from the request, never re-derived",
+        "reason: string | null",
+        "status: LeaveStatus — the STORED status (GP-008): a reversed request's row still reads APPROVED here; the CANCELLED display projection is applied at render time only",
+        "approverId: string | null",
+        "approvalComment: string | null",
+        "submittedAt: Date | null",
+        "decidedAt: Date | null",
+        "cancelledBy: string | null — the row's OWN in-place cancellation stamp (set only when a DRAFT/SUBMITTED request was cancelled); null for a reversed APPROVED original, whose cancellation lives on the reversal row",
+        "cancelledAt: Date | null — same semantics as cancelledBy; for a reversed request the reversal moment travels as reversedAt instead",
+        "reversesRequestId: string | null — always null on list rows (reversal rows are excluded from the list); retained so the projection mirrors the entity and the GP-008 wire-honesty contract is unchanged",
+        "reversed: boolean — true iff a reversal row references this request (reversesRequestId linkage, never inferred from dates/employeeId/status)",
+        "reversedAt: string | null — the REVERSAL row's cancelledAt (the moment the reversal was recorded) as an ISO-8601 UTC string; null iff reversed is false"
+      ],
+      "purpose": "Read-only projection returned by the leave list read (GET /leaves): exactly ONE row per leave request. A GP-008 reversal row never appears as a row of its own; the original row is the request's sole representative and carries the derived reversal state (reversed / reversedAt) and the requester's display name (employeeName). Never persisted, never written back, never returned by the single-read endpoint GET /leaves/:id (which keeps the plain LeaveRequest shape). Backend: module-local in src/modules/leave/leave.model.ts (only the leave module consumes it). Web mirror: LeaveRequestListItem extends LeaveRequestView in web/src/shared/types with dates as ISO strings."
+    },
+    {
+      "name": "ApprovalsQueueItem",
+      "attributes": [
+        "requestId: string — the leave request id (UUID)",
+        "employeeId: string — the requester's employee id (UUID)",
+        "employeeName: string | null — copied verbatim from the source LeaveRequestListItem row (server-resolved display name; null when the lookup could not resolve the id); rendered as-is, never falling back to a truncated employeeId where a name resolved, and never resolved client-side",
+        "reversed: boolean — copied verbatim from the source row; always false in practice because a SUBMITTED request can never be reversed, carried so the ONE display rule applies uniformly with no per-page special case",
+        "leaveTypeCode: LeaveTypeCode",
+        "startDate: Date — inclusive",
+        "endDate: Date — inclusive",
+        "status: LeaveStatus — always SUBMITTED while in the queue"
+      ],
+      "purpose": "Derived read-model projection of a leave request awaiting the signed-in manager's decision, built by filtering LeaveRequestListItem rows (status SUBMITTED, requester ≠ viewer, viewer role MANAGER|ADMIN). CHANGED by this feature: the requester's display name and the reversal flag now travel with the source row, so the queue renders names instead of truncated employeeIds and feeds the same display rule as the leave list. Membership semantics unchanged. Never persisted."
+    },
+    {
+      "name": "LeaveRequest",
+      "attributes": [
+        "id: string",
+        "employeeId: string",
+        "leaveTypeCode: LeaveTypeCode",
+        "startDate: Date",
+        "endDate: Date",
+        "requestedDays: number",
+        "reason: string | null",
+        "status: LeaveStatus",
+        "approverId: string | null",
+        "approvalComment: string | null",
+        "submittedAt: Date | null",
+        "decidedAt: Date | null",
+        "cancelledBy: string | null",
+        "cancelledAt: Date | null",
+        "reversesRequestId: string | null — non-null only on a GP-008 reversal row, where it holds the original request's id"
+      ],
+      "purpose": "Existing source-of-truth entity, UNCHANGED by this feature — restated to anchor the projections derived from it. This feature writes nothing to it: a reversed original keeps status APPROVED with null cancelledBy/cancelledAt (GP-008 immutability; APPROVED is terminal and immutable), and the reversal row stays in the database and in the original's audit trail. No state is added, removed, or changed."
+    },
+    {
+      "name": "LeaveRequestReversal",
+      "attributes": [
+        "id: string",
+        "employeeId: string — inherited verbatim from the original, so role-scoped visibility applies identically",
+        "leaveTypeCode: LeaveTypeCode — copied from the original",
+        "startDate: Date — copied from the original",
+        "endDate: Date — copied from the original",
+        "requestedDays: number — copied verbatim from the original, never re-derived",
+        "status: LeaveStatus — CANCELLED from birth",
+        "cancelledBy: string — the actor who recorded the reversal",
+        "cancelledAt: Date — the moment the reversal was recorded; the single source of the original's reversedAt on the list projection",
+        "reversesRequestId: string — the ORIGINAL request's id; UNIQUE (the exactly-once backstop)"
+      ],
+      "purpose": "Existing domain ROLE of LeaveRequest (same row shape, not a separate table), UNCHANGED by this feature — restated because its cancelledAt becomes the source of the list projection's reversedAt. Born CANCELLED, terminal and inert: no submit/approve/reject/cancel, reserves nothing, never itself reversed. Excluded from leave-request list reads; still readable by id; its CANCEL audit entry is written against the ORIGINAL request id, so it has no trail of its own."
+    }
+  ],
+  "modules": [
+    {
+      "name": "leave",
+      "path": "src/modules/leave/",
+      "owns": [
+        "LeaveRequest entity + CreateLeaveRequestInput (leave.model.ts)",
+        "LeaveRequestListItem projection — module-local on the backend because only the leave module consumes it (LeaveRequest + employeeName + reversed + reversedAt); NOT promoted to src/shared/types",
+        "ILeaveRepository / PgLeaveRequestRepository — findByQuery OWNS the reversal exclusion (reverses_request_id IS NULL) and the 1:1 self-join on the reverses_request_id UNIQUE index that derives reversed / reversedAt from the reversal row's cancelled_at",
+        "ILeaveService / LeaveService — list (role scoping + employeeName attachment via employeeService.getEmployeeNamesByIds over DISTINCT employeeIds), getById (sole owner of the visibility rule), getHistory (unchanged trail read)",
+        "leave.routes.ts — GET /leaves, GET /leaves/:id, GET /leaves/:id/history (no controller layer; routes call services directly)"
+      ]
+    },
+    {
+      "name": "employee",
+      "path": "src/modules/employee/",
+      "owns": [
+        "Employee entity, IEmployeeRepository / PgEmployeeRepository — gains findByIds(ids, client?), the batched name-source read (WHERE id = ANY($n), deduped input, empty input returns [] without querying)",
+        "IEmployeeService.getEmployeeNamesByIds — the ONE display-name policy (firstName + ' ' + lastName), resolved in one place so leave never composes a name; keeps its Map<string,string> signature, now backed by findByIds instead of an N+1 findById loop",
+        "getEmployeesByManagerId — the direct-report scope the leave visibility rule consumes",
+        "employee.routes.ts — GET /employees/me"
+      ]
+    },
+    {
+      "name": "shared-types",
+      "path": "src/shared/types/",
+      "owns": [
+        "Canonical enums: EmployeeRole, LeaveStatus, LeaveTypeCode, EmploymentStatus, AuditAction",
+        "Cross-module DTOs: LeaveRequestQueryParams (the list-filter contract findByQuery implements), EmployeeProfile, CreateLeaveRequestDto",
+        "requestedDays helper (canonical inclusive day count)"
+      ]
+    },
+    {
+      "name": "web-shared-types",
+      "path": "web/src/shared/types/",
+      "owns": [
+        "LeaveRequestListItem (extends LeaveRequestView with employeeName, reversed, reversedAt) — placed here because web-leave, web-approvals and web-presentation-pages all import it",
+        "LeaveRequestView, EmployeeProfile, LoginResponse, CreateLeaveRequestInput",
+        "Enums: EmployeeRole, LeaveStatus, LeaveTypeCode, EmploymentStatus, AuthSessionStatus"
+      ]
+    },
+    {
+      "name": "web-leave",
+      "path": "web/src/modules/leave/",
+      "owns": [
+        "ILeaveService / LeaveService — list(): Promise<LeaveRequestListItem[]> (thin delegation to apiClient.getLeaves)",
+        "displayLeaveStatus(status, reversed) in leave.display.ts — the ONE reversed -> 'Cancelled' display rule, exported through the module barrel because two surfaces (LeaveListPage, ApprovalsPage) render it",
+        "getAvailableLeaveActions / canApproveLeave (leave.actions.ts), validateLeaveRequestInput (leave.validation.ts)",
+        "IBalanceService / BalanceService"
+      ]
+    },
+    {
+      "name": "web-approvals",
+      "path": "web/src/modules/approvals/",
+      "owns": [
+        "IApprovalsService / ApprovalsService — getQueue() (membership: status SUBMITTED AND employeeId !== viewer.id, viewer from employeeService.getMe()), decide(requestId, action)",
+        "ApprovalsQueueItem read-model projection — carries employeeName (copied from the list row, nullable) and reversed (read-only projection input); stays module-local because it is the service's own derived projection with the queue-membership state rule, exported via the module barrel"
+      ]
+    },
+    {
+      "name": "web-employee",
+      "path": "web/src/modules/employee/",
+      "owns": [
+        "IEmployeeService / EmployeeService — getMe(): the signed-in viewer identity/role used by the approvals queue membership rule; unchanged by this feature"
+      ]
+    },
+    {
+      "name": "web-infrastructure-api",
+      "path": "web/src/infrastructure/api/",
+      "owns": [
+        "IApiClient / ApiClient — the sole transport to the API (getLeaves, getLeave, approveLeave, rejectLeave, ...); unchanged by this feature",
+        "ITokenStorage / TokenStorage, ApiError"
+      ]
+    },
+    {
+      "name": "web-presentation-pages",
+      "path": "web/src/presentation/pages/",
+      "owns": [
+        "LeaveListPage — renders one row per request; status cell is displayLeaveStatus(request.status, request.reversed) so a reversed request shows 'Cancelled'",
+        "ApprovalsPage — employee column renders item.employeeName (truncated employeeId only as the unresolvable-id fallback); status cell reuses the same displayLeaveStatus rule",
+        "DashboardPage, LeaveDetailPage, RequestLeavePage, LoginPage (unchanged by this feature)"
+      ]
+    }
+  ],
+  "dependency_map": [
+    {
+      "from_": "audit",
+      "to": "shared-db, shared-errors, shared-types"
+    },
+    {
+      "from_": "auth",
+      "to": "employee, shared-auth, shared-errors, shared-types"
+    },
+    {
+      "from_": "balance",
+      "to": "employee, policy, shared-date, shared-db, shared-errors, shared-types"
+    },
+    {
+      "from_": "employee",
+      "to": "shared-auth, shared-db, shared-errors, shared-types"
+    },
+    {
+      "from_": "shared-types",
+      "to": ""
+    },
+    {
+      "from_": "shared-db",
+      "to": ""
+    },
+    {
+      "from_": "leave",
+      "to": "audit, balance, employee, notification, policy, shared-auth, shared-date, shared-db, shared-errors, shared-types, validation"
+    },
+    {
+      "from_": "leave-type",
+      "to": "shared-db, shared-errors, shared-types"
+    },
+    {
+      "from_": "notification",
+      "to": "shared-db, shared-errors, shared-types"
+    },
+    {
+      "from_": "policy",
+      "to": "leave-type, shared-db, shared-errors, shared-types"
+    },
+    {
+      "from_": "shared-auth",
+      "to": "shared-errors, shared-types"
+    },
+    {
+      "from_": "shared-date",
+      "to": "shared-errors, shared-types"
+    },
+    {
+      "from_": "shared-errors",
+      "to": ""
+    },
+    {
+      "from_": "shared-config",
+      "to": ""
+    },
+    {
+      "from_": "status",
+      "to": ""
+    },
+    {
+      "from_": "uptime",
+      "to": "shared-db"
+    },
+    {
+      "from_": "validation",
+      "to": "balance, shared-errors, shared-types"
+    },
+    {
+      "from_": "web-approvals",
+      "to": "web-employee, web-leave, web-shared-types"
+    },
+    {
+      "from_": "web-auth",
+      "to": "web-infrastructure-api, web-shared-types"
+    },
+    {
+      "from_": "web-employee",
+      "to": "web-infrastructure-api, web-shared-types"
+    },
+    {
+      "from_": "web-infrastructure-api",
+      "to": "web-shared-types"
+    },
+    {
+      "from_": "web-leave",
+      "to": "web-infrastructure-api, web-shared-types"
+    },
+    {
+      "from_": "web-presentation-components",
+      "to": "web-auth"
+    },
+    {
+      "from_": "web-presentation-guards",
+      "to": "web-auth, web-leave, web-shared-types"
+    },
+    {
+      "from_": "web-presentation-pages",
+      "to": "web-approvals, web-auth, web-employee, web-leave, web-presentation-components, web-shared-date, web-shared-types"
+    },
+    {
+      "from_": "web-shared-types",
+      "to": ""
+    },
+    {
+      "from_": "web-shared-date",
+      "to": ""
+    }
+  ],
+  "recommended_phases": [
+    {
+      "title": "Phase 1 — API read path: one row per request, names attached",
+      "rationale": "Backend read path, delivered first because the web contract mirrors its wire shape. (1) src/modules/leave/leave.model.ts — LeaveRequestListItem with employeeName / reversed / reversedAt (stays module-local: only the leave module consumes it on the backend). (2) src/modules/leave/leave.repository.ts — findByQuery is the ONE row-per-request read: WHERE reverses_request_id IS NULL excludes reversal rows from the list while they stay in the database and trail, plus a 1:1 LEFT JOIN on the reverses_request_id UNIQUE index joining back reversed_id / reversed_cancelled_at; no SUM of leave days anywhere (owner decision e9dbf581 stands as a constraint on future work, not work done here). (3) src/modules/leave/leave.service.ts — list() keeps role scoping and attaches employeeName over the DISTINCT employeeIds via employeeService.getEmployeeNamesByIds; the original's stored status is untouched (GP-008). (4-5) tests/unit/modules/leave/leave.service.test.ts and leave.routes.test.ts — one-row-per-request, reversed/reversedAt projection, name attachment, trail unchanged. The repository and service code already exists in the working tree, so this phase is ratification: it locks the binding contract under test. No route change, no migration, no new module, no new dependency edge.",
+      "estimated_files": 5
+    },
+    {
+      "title": "Phase 2 — Employee batch name read: IEmployeeRepository.findByIds",
+      "rationale": "Bound forcing this phase: the stated at-most-5-files-per-phase cap — Phase 1 already holds its 5 files, and the employee batch read is 4 more, so the two cannot share a phase. Delivers the data slice's only code change: (1) src/modules/employee/employee.repository.interface.ts — IEmployeeRepository gains findByIds(ids, client?): Promise<Employee[]>; (2) src/modules/employee/employee.repository.ts — PgEmployeeRepository.findByIds dedupes the input and reads every existing id in ONE query (WHERE id = ANY($n)); empty input returns [] without querying; unknown ids are simply absent (the service maps them to employeeName = null); PK lookup, no new index, no migration; (3) src/modules/employee/employee.service.ts — getEmployeeNamesByIds keeps its Map<string,string> signature and the display-name policy firstName + ' ' + lastName, but replaces its N+1 findById loop with one findByIds call — the leave list resolves a page's names in one batch, and the leave module still never composes a name; (4) employee service/repository test — batch read, dedupe, empty-input, unknown-id behaviour.",
+      "estimated_files": 4
+    },
+    {
+      "title": "Phase 3 — Web contract, the one display rule, services",
+      "rationale": "Bound forcing this phase: the stated at-most-5-files-per-phase cap — the feature touches ~18 files across four phases. Depends on Phase 1: the web projection mirrors the API wire shape. (1) web/src/shared/types/index.ts — LeaveRequestListItem extends LeaveRequestView with employeeName / reversed / reversedAt; placed in web shared-types because web-leave, web-approvals and web-presentation-pages all import it. (2) web/src/modules/leave/leave.display.ts — displayLeaveStatus(status, reversed), the ONE reversed -> 'Cancelled' display rule (both rendering surfaces consume it). (3) web/src/modules/leave/leave.service.ts — list() returns LeaveRequestListItem[]. (4) web/src/modules/leave/index.ts — export displayLeaveStatus through the module barrel. (5) web/src/modules/approvals/approvals.service.ts — ApprovalsQueueItem carries employeeName (copied from the list row) and reversed; queue membership stays SUBMITTED + not-self; the name travels with the row, never fetched per row by the client (owner decision a5c7de95).",
+      "estimated_files": 5
+    },
+    {
+      "title": "Phase 4 — Pages render the rule",
+      "rationale": "Bound forcing this phase: the stated at-most-5-files-per-phase cap. Depends on Phase 3: the pages consume displayLeaveStatus and the enriched ApprovalsQueueItem through the module barrels. (1) web/src/presentation/pages/LeaveListPage.tsx — renders one row per request; the status cell is displayLeaveStatus(request.status, request.reversed), so a cancelled-after-approval request appears exactly once, shown as 'Cancelled'. (2) web/src/presentation/pages/ApprovalsPage.tsx — the employee column renders item.employeeName, falling back to the truncated employeeId only when the lookup could not resolve the name; the decided row keeps the name the pending row displayed. (3-4) LeaveListPage.test.tsx and ApprovalsPage.test.tsx — the done-when assertions: single 'Cancelled' row in the list, names not truncated ids in the queue. Dashboard is untouched (it renders balances, not requests).",
+      "estimated_files": 4
+    }
+  ],
+  "architecture_md_update": "",
+  "architecture_md_ref": ".gestalt/1b1e02dd-ef48-489d-b0e0-b9da37cc53dd/a2e1c1fa-ffbb-4d75-8b14-86c5c2cf9996/architecture-update.md",
+  "architecture_md_digest": "c6573f6cc9a1c75c",
+  "sql_schemas": null,
+  "open_questions": [
+    {
+      "question": "When GET /leaves filters by status, does ?status=CANCELLED match the STORED status (a reversed request — stored APPROVED — is returned by ?status=APPROVED and never by ?status=CANCELLED) or the DISPLAY status (a reversed request, which every page renders as \"Cancelled\", is returned by ?status=CANCELLED)? Raised independently by the data and application slices; carried because it must hold for every sibling that filters or aggregates leave rows, and no owner decision settles it.",
+      "impact": "The reversal exclusion lives in findByQuery's WHERE clause; if the filter had to match the DISPLAY status, the same query would have to OR the reversal join into the status predicate, changing the repository contract for every caller (leave list, approvals queue, any future aggregate). The code today filters on stored status and the feature text says \"the original's own status is unchanged (GP-008)\", but no owner decision states the filter rule, and the leave list renders \"Cancelled\" for the very row it returns under ?status=APPROVED — a divergence every future consumer of LeaveRequestQueryParams inherits silently. The future single leave-days aggregate function (owner decision e9dbf581) and any report or export built on findByQuery inherit the same choice.",
+      "candidate_options": [
+        "Stored status only (ratify the code as it stands): ?status=CANCELLED returns only in-place cancellations; a reversed request is returned by ?status=APPROVED and displays 'Cancelled' client-side. GP-008 row immutability; the display rule stays a display rule and the repository contract is unchanged.",
+        "Display status: ?status=CANCELLED must also match reversed requests (the status predicate ORs in the reversal join), so the filter matches what every page renders; findByQuery's contract and every existing caller of the status filter change together.",
+        "Stored status plus an explicit reversal filter param (e.g. ?reversed=true|false) so clients can slice reversed requests without overloading the status filter; the display status is never filterable."
+      ]
+    },
+    {
+      "question": "Must the list-read contract guarantee reversedAt is non-null whenever reversed is true? The only writer (LeaveService.cancel's reversal insert) always stamps cancelledAt, but the database does not enforce cancelled_at IS NOT NULL when reverses_request_id IS NOT NULL, and findByQuery maps the reversal row's cancelled_at verbatim — so a reversed row with a null reversedAt is representable today.",
+      "impact": "Both the leave list and the approvals queue render \"Cancelled\" from reversed and the reversal moment from reversedAt; a null reversedAt on a reversed row would render a cancellation with no timestamp. Whether that state is impossible-by-construction or contractually forbidden decides whether the code agent adds a database constraint (a migration — the only schema change this feature could need) or documents the invariant as-is.",
+      "candidate_options": [
+        "Impossible by construction, no constraint: the reversal insert is the only writer of reverses_request_id and always stamps cancelledAt; the repository maps verbatim and the wire type stays string | null (current code, no migration).",
+        "DB CHECK constraint on leave_requests (reverses_request_id IS NULL OR cancelled_at IS NOT NULL) — a small migration making the invariant enforceable; the only DDL this feature would generate.",
+        "Nullability becomes the contract: reversedAt is documented as 'the reversal row's cancelled_at, which may be null even when reversed is true', and the UI renders an empty timestamp rather than treating it as an anomaly."
+      ]
+    }
+  ],
+  "business_rules": [],
+  "auth_contract": "Unchanged from the existing contract; this feature adds no endpoint, no role and no claim. `request.user: { id: string; role: EmployeeRole }` with `EmployeeRole = 'EMPLOYEE' | 'MANAGER' | 'ADMIN'`, populated by the existing `registerAuth` preHandler (`src/shared/auth/index.ts`) from the verified JWT bearer token (`payload.sub` → id, `payload.role` → role); only `/auth/login` is in `PUBLIC_PATHS`, so `GET /leaves` requires a valid token. The route-level `resolveActor` helper enforces actor presence/role membership at the API boundary (`UnauthorizedError`); RBAC is enforced in the service, never inline in a route: `LeaveService.list` scopes rows (EMPLOYEE self; MANAGER self + direct reports, one level only; ADMIN all) and `getById` remains the single owner of the visibility rule (an invisible request yields the same 404 as a nonexistent one). The approvals queue gains no backend surface: the page sits behind the existing `RequireAuth` + `RequireApprover` (MANAGER|ADMIN) guards, queue membership stays `status === SUBMITTED && employeeId !== viewer.id` with the viewer from `GET /employees/me` (the JWT is never decoded in the browser), and decision authority remains the existing approve/reject endpoints' direct-manager rule. `employeeName` travels only on rows the caller may already see — role-scoped visibility is unchanged (GP-005).",
+  "transaction_contract": "",
+  "error_response_contract": "Unchanged: errors return `{ error: string; code: string }` via the existing `sendError` helper (`AppError` → its `statusCode` + `code`; any other throw → 500 `{ error: 'Internal Server Error' }`). For this feature's read surface (`GET /leaves`): 400 `ValidationError` (code `VALIDATION`) for a malformed query param; 401 `UnauthorizedError` (code `UNAUTHORIZED`) for a missing/invalid actor; 403 is not produced by the list read (role scoping narrows rows, it never rejects); 404 is not produced by the list (an empty result is 200 `[]`); 409 is not produced (read-only); 500 fallback otherwise. Success is 200 with one row per request — reversal rows excluded — each carrying `reversed: boolean` and `reversedAt: string | null` (the reversal row's `cancelled_at`, ISO-8601 UTC). `GET /leaves/:id` and `GET /leaves/:id/history` are unchanged: the same byte-identical 404 `NotFoundError` (code `NOT_FOUND`) for an invisible and a nonexistent id, and 200 `[]` for a visible request with no audit rows. No new status code is introduced.",
+  "not_applicable": [],
+  "relied_on_rulings": [
+    "e7705907-239a-4484-af7b-6c896263ec43",
+    "e9dbf581-35cd-4cc8-a8fb-5d12d1a89a10",
+    "0c1abc50-01d9-484f-b172-39fc2484d40b",
+    "a5c7de95-8717-4733-b043-53ab35727fcb",
+    "0f19ea3d-eb6a-4ce9-93c5-3f3583325119",
+    "3907fb14-b8c8-4c0e-a864-b38b4916192d"
+  ]
+}
