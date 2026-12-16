@@ -68,11 +68,12 @@ export class EmployeeService implements IEmployeeService {
 
   async getEmployeeNamesByIds(ids: string[]): Promise<Map<string, string>> {
     const names = new Map<string, string>();
-    for (const id of ids) {
-      const employee = await this.repository.findById(id);
-      if (employee) {
-        names.set(id, `${employee.firstName} ${employee.lastName}`);
-      }
+    if (ids.length === 0) {
+      return names;
+    }
+    const rows = await this.repository.findNamesByIds(ids);
+    for (const row of rows) {
+      names.set(row.id, `${row.firstName} ${row.lastName}`);
     }
     return names;
   }

@@ -7,6 +7,7 @@ import { EmployeeRole, EmploymentStatus } from '../../../src/shared/types';
 class FakeEmployeeRepository implements IEmployeeRepository {
   private rows: Employee[] = [];
   private sequence = 0;
+  findNamesByIdsCalls: string[][] = [];
 
   private nextId(): string {
     this.sequence += 1;
@@ -36,6 +37,15 @@ class FakeEmployeeRepository implements IEmployeeRepository {
 
   async findByManagerId(managerId: string): Promise<Employee[]> {
     return this.rows.filter((e) => e.managerId === managerId);
+  }
+
+  async findNamesByIds(
+    ids: string[]
+  ): Promise<Array<{ id: string; firstName: string; lastName: string }>> {
+    this.findNamesByIdsCalls.push(ids);
+    return this.rows
+      .filter((e) => ids.includes(e.id))
+      .map((e) => ({ id: e.id, firstName: e.firstName, lastName: e.lastName }));
   }
 }
 
@@ -179,6 +189,53 @@ describe('EmployeeService', () => {
 
     it('throws NotFoundError when the id is unknown', async () => {
       await expect(service.getEmployeeProfileById('nonexistent')).rejects.toThrow(NotFoundError);
+    });
+  });
+
+  describe('getEmployeeNamesByIds', () => {
+    it('resolves display names for existing ids in one batched call', async () => {
+      const first = await service.createEmployee(makeInput());
+      const second = await service.createEmployee(
+        makeInput({
+          employeeNumber: 'EMP-002',
+          email: 'grace@example.com',
+          firstName: 'Grace',
+          lastName: 'Hopper',
+        })
+      );
+
+      const names = await service.getEmployeeNamesByIds([first.id, second.id]);
+
+      expect(names.get(first.id)).toBe('Ada Lovelace');
+      expect(names.get(second.id)).toBe('Grace Hopper');
+      expect(names.size).toBe(2);
+      expect(repository.findNamesByIdsCalls).toEqual([[first.id, second.id]]);
+    });
+
+    it('omits unknown ids from the Map without throwing', async () => {
+      const created = await service.createEmployee(makeInput());
+
+      const names = await service.getEmployeeNamesByIds([created.id, 'unknown-id']);
+
+      expect(names.size).toBe(1);
+      expect(names.has(created.id)).toBe(true);
+      expect(names.has('unknown-id')).toBe(false);
+    });
+
+    it('short-circuits on an empty ids array without touching the repository', async () => {
+      await expect(service.getEmployeeNamesByIds([])).resolves.toEqual(new Map());
+
+      expect(repository.findNamesByIdsCalls).toEqual([]);
+    });
+
+    it('composes the display name as exactly firstName + space + lastName', async () => {
+      const created = await service.createEmployee(
+        makeInput({ firstName: 'Alan', lastName: 'Turing' })
+      );
+
+      const names = await service.getEmployeeNamesByIds([created.id]);
+
+      expect(names.get(created.id)).toBe('Alan Turing');
     });
   });
 });

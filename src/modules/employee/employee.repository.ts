@@ -36,6 +36,12 @@ function mapRow(row: EmployeeRow): Employee {
   };
 }
 
+interface EmployeeNameRow {
+  id: string;
+  first_name: string;
+  last_name: string;
+}
+
 export class PgEmployeeRepository implements IEmployeeRepository {
   constructor(private readonly dbPool: Pool = defaultPool) {}
 
@@ -114,5 +120,24 @@ export class PgEmployeeRepository implements IEmployeeRepository {
     `;
     const result: QueryResult<EmployeeRow> = await this.db(client).query(query, [managerId]);
     return result.rows.map(mapRow);
+  }
+
+  async findNamesByIds(
+    ids: string[],
+    client?: PoolClient
+  ): Promise<Array<{ id: string; firstName: string; lastName: string }>> {
+    if (ids.length === 0) {
+      return [];
+    }
+    const query = `
+      SELECT id, first_name, last_name
+      FROM employees WHERE id = ANY($1)
+    `;
+    const result: QueryResult<EmployeeNameRow> = await this.db(client).query(query, [ids]);
+    return result.rows.map((row) => ({
+      id: row.id,
+      firstName: row.first_name,
+      lastName: row.last_name,
+    }));
   }
 }

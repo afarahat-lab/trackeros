@@ -7,4 +7,8 @@ export interface IEmployeeRepository {
   findByEmployeeNumber(employeeNumber: string, client?: PoolClient): Promise<Employee | null>;
   findByEmail(email: string, client?: PoolClient): Promise<Employee | null>;
   findByManagerId(managerId: string, client?: PoolClient): Promise<Employee[]>;
+  findNamesByIds(
+    ids: string[],
+    client?: PoolClient
+  ): Promise<Array<{ id: string; firstName: string; lastName: string }>>;
 }
