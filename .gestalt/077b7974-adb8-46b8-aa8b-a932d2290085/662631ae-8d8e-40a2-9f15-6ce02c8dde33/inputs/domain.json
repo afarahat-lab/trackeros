@@ -1,0 +1,121 @@
+{
+  "businessRules": [
+    {
+      "rule": "ONE row per request: the leave list read (findByQuery) excludes every row whose reversesRequestId is non-null — a CANCELLED reversal row is the reversal ROLE of an existing request, not a second request — and joins the reversal row's id and cancelledAt back onto the original as reversed/reversedAt. The exclusion lives in the repository's row read, the single place, so LIMIT/OFFSET paginate requests, not rows. Binding per owner decision e7705907 (2026-11-25): \"GET /leaves returns ONE row per request — CANCELLED reversal rows are excluded from the list, and the original APPROVED row shows that it was reversed.\"",
+      "scope": "broad",
+      "applies_to": "The leave-request list read everywhere it is used: ILeaveRepository.findByQuery, LeaveService.list, GET /leaves, and every consumer of its rows (LeaveRequestListItem)"
+    },
+    {
+      "rule": "Reversal facts on a list row are derived server-side from the paired reversal row and nowhere else: reversed is true iff a CANCELLED reversal row references the request via reversesRequestId; reversedAt is THAT row's cancelledAt — the moment the reversal was recorded — serialized as an ISO-8601 UTC string; reversedAt is null when the request is not reversed (the only null case this feature defines). The original row's own status is never changed by this derivation (GP-008: a reversed request still stores and reports APPROVED). The pairing is guaranteed by the reversal flow — the only writer of reversal rows stamps cancelledAt at insert — but each field is derived from the reversal row itself, never from the other. No client may infer reversal from matching dates or employeeId (extends GP-008 wire-honesty rule 7).",
+      "scope": "broad",
+      "applies_to": "The reversed/reversedAt fields wherever the list row projection is produced or consumed (LeaveRequestListItem, its web mirror in LeaveRequestView consumers, leave list and approvals surfaces)"
+    },
+    {
+      "rule": "ONE display rule for a leave-request row: displayLeaveStatus(status, reversed) returns CANCELLED when reversed is true, otherwise the row's own stored status. It is a pure, total projection of (status, reversed) onto the LeaveStatus enum — it relabels nothing, mutates nothing, and is never written back into stored state. Every surface that renders a leave-request row — the leave list (LeaveListPage) and the approvals queue (ApprovalsPage) — calls this one function; no page carries its own copy. The dashboard is out of scope: it renders leave BALANCES, not requests.",
+      "scope": "broad",
+      "applies_to": "Display of any leave-request row: web presentation surfaces rendering LeaveRequestListItem / ApprovalsQueueItem rows, through the single displayLeaveStatus home in web-leave"
+    },
+    {
+      "rule": "Filters and queue membership bind to the STORED status, never the display projection: ?status=CANCELLED on the leave list returns only in-place cancellations (a reversed request stores APPROVED and is returned by ?status=APPROVED), and the approvals queue selects status === SUBMITTED. The reversed -> CANCELLED relabel exists only at render time and must never leak into a query, filter, or membership test — the display rule consumes stored state, and no read path consumes the display rule.",
+      "scope": "broad",
+      "applies_to": "Every status filter or membership test over leave requests: LeaveRequestQueryParams.status, the findByQuery status condition, and approvals queue membership"
+    },
+    {
+      "rule": "ONE canonical employee display name: firstName + ' ' + lastName — the employee module's existing policy (getEmployeeNamesByIds). The leave list read resolves names server-side in ONE batched lookup per list call and carries the result on the row as employeeName (null when the id cannot be resolved); the leave module never composes a name itself. The approvals row carries the name alongside employeeId — the name travels with the row; the client never fetches names per row and never re-derives the concatenation. Binding per owner decision a5c7de95 (2026-11-25): \"The approvals API returns the employee's display name, rather than the queue rendering a raw employeeId or resolving names client-side.\"",
+      "scope": "broad",
+      "applies_to": "The employee display name everywhere it appears: the IEmployeeService.getEmployeeNamesByIds policy, LeaveRequestListItem.employeeName, ApprovalsQueueItem.employeeName, and approvals queue rendering"
+    },
+    {
+      "rule": "The reversal exclusion is LIST-scoped only. GET /leaves/:id is unchanged: the reversal row is still returned when addressed by its own id, and the audit trail is unchanged — the CANCEL entry stays against the ORIGINAL request id and GET /leaves/:reversalId/history still returns an empty trail (owner decision 0c1abc50). The list read excludes reversal rows from listing; it must not delete, mutate, or hide them from the single read or the trail (GP-008 lifecycle immutability; GP-002 trail integrity untouched — this feature writes nothing).",
+      "scope": "broad",
+      "applies_to": "Leave-request reads (findByQuery vs findById vs audit getByEntity) and the audit trail of a reversed request"
+    },
+    {
+      "rule": "Approvals queue membership is unchanged: status === SUBMITTED, requester !== viewer, viewer role MANAGER | ADMIN. Reversal awareness does not alter membership — a reversed request is definitionally APPROVED (a reversal pairs only to an APPROVED original) and can never enter the queue; the queue item carries reversed through from the source row solely so the ONE display rule applies unchanged on the approvals surface.",
+      "scope": "broad",
+      "applies_to": "Approvals queue membership (ApprovalsService.getQueue, ApprovalsPage) and the reversed flag carried on ApprovalsQueueItem"
+    },
+    {
+      "rule": "NO SUM of leave days is added by this feature, and the standing constraint holds for all future work: every aggregate of leave days goes through ONE repository function that excludes reversal rows, and no SUM of leave days may appear anywhere else. This feature's reversal exclusion is a ROW-read concern in findByQuery, not an aggregate — it must not be implemented as, and must not evolve into, a second aggregation path. Binding per owner decision e9dbf581 (2026-11-25): \"every aggregate of leave days goes through ONE repository function that excludes reversal rows, and no SUM of leave days may appear anywhere else.\"",
+      "scope": "broad",
+      "applies_to": "Any aggregation of leave days (requestedDays, usedDays, pendingDays) anywhere in the system — a constraint on future work, not a new path in this feature"
+    }
+  ],
+  "domainEntities": [
+    {
+      "name": "LeaveRequest",
+      "attributes": [
+        "id: string (UUID, GP-007)",
+        "employeeId: string (UUID, FK -> Employee.id)",
+        "leaveTypeCode: LeaveTypeCode ('annual' | 'sick' | 'emergency' | 'unpaid' | 'maternity' | 'paternity')",
+        "startDate: Date (UTC calendar day)",
+        "endDate: Date (UTC calendar day)",
+        "requestedDays: number (canonical inclusive day count, endDate - startDate + 1)",
+        "reason: string | null",
+        "status: LeaveStatus (DRAFT | SUBMITTED | APPROVED | REJECTED | CANCELLED)",
+        "approverId: string | null",
+        "approvalComment: string | null",
+        "submittedAt: Date | null",
+        "decidedAt: Date | null",
+        "cancelledBy: string | null",
+        "cancelledAt: Date | null",
+        "reversesRequestId: string | null (null on an original row; the original's id on a CANCELLED reversal row)"
+      ],
+      "purpose": "The canonical leave-request entity — UNCHANGED by this feature: no field is added, renamed, or dropped, and no lifecycle state changes. It is the source of BOTH rows in a cancelled-after-approval pair: the original APPROVED row and the CANCELLED reversal row (a domain ROLE of LeaveRequest per the GP-008 feature, not a separate entity). This feature only changes how the entity is LISTED (one row per request) and what the list row carries (reversal facts + employee name); the stored entity, its immutability after APPROVED (GP-008), and the reversal row's terminal/inert CANCELLED state are untouched.",
+      "lifecycle_states": [
+        "DRAFT",
+        "SUBMITTED",
+        "APPROVED",
+        "REJECTED",
+        "CANCELLED"
+      ]
+    },
+    {
+      "name": "LeaveRequestListItem",
+      "attributes": [
+        "id: string (UUID of the original LeaveRequest)",
+        "employeeId: string (UUID)",
+        "employeeName: string | null (requester display name resolved by the employee module; null when the lookup cannot resolve the id)",
+        "leaveTypeCode: LeaveTypeCode",
+        "startDate: Date (UTC)",
+        "endDate: Date (UTC)",
+        "requestedDays: number",
+        "reason: string | null",
+        "status: LeaveStatus — the STORED status (GP-008), never the display projection",
+        "approverId: string | null",
+        "approvalComment: string | null",
+        "submittedAt: Date | null",
+        "decidedAt: Date | null",
+        "cancelledBy: string | null",
+        "cancelledAt: Date | null",
+        "reversesRequestId: string | null (always null on list rows — reversal rows are excluded; kept for shape uniformity with LeaveRequestView)",
+        "reversed: boolean (true iff a CANCELLED reversal row references this request)",
+        "reversedAt: string | null (ISO-8601 UTC — the REVERSAL row's cancelledAt, the moment the reversal was recorded; null when not reversed)"
+      ],
+      "purpose": "NEW read projection — the row returned by the leave list read (GET /leaves): ONE row per request, reversal rows excluded. It is the full LeaveRequest shape plus employeeName and the reversal pair reversed/reversedAt derived from the reversal row that references the request. Never persisted, never the shape of the single-read endpoint (GET /leaves/:id) or of any mutation response. Relationship: a 1:1 projection of an original LeaveRequest row with its reversal row (when one exists) joined on; employeeName is a cross-entity enrichment from Employee through the employee module's display-name policy.",
+      "lifecycle_states": null
+    },
+    {
+      "name": "ApprovalsQueueItem",
+      "attributes": [
+        "requestId: string (UUID of the LeaveRequest)",
+        "employeeId: string (UUID)",
+        "employeeName: string | null (copied from the source LeaveRequestListItem row; NEW this feature)",
+        "reversed: boolean (copied from the source LeaveRequestListItem row; definitionally false for queue members — NEW this feature)",
+        "leaveTypeCode: LeaveTypeCode",
+        "startDate: Date (UTC)",
+        "endDate: Date (UTC)",
+        "status: LeaveStatus (always SUBMITTED while in queue)"
+      ],
+      "purpose": "EXISTING web read-model projection of a LeaveRequest awaiting the signed-in manager's decision — EXTENDED by this feature with employeeName and reversed, both copied from the source list row (the leave list read resolves the name and the reversal pair server-side). Membership is unchanged: LeaveRequestListItem rows with status SUBMITTED whose requester is not the viewer. reversed is read-only projection input for the ONE display rule, never written back. Relationships: projects one SUBMITTED LeaveRequestListItem (hence one LeaveRequest); employeeName originates from Employee.",
+      "lifecycle_states": [
+        "AWAITING_DECISION",
+        "RESOLVED"
+      ]
+    }
+  ],
+  "openQuestions": [],
+  "domain_notes": "DOMAIN SLICE — TR1 reversal-aware leave list with employee names\n\nENTITIES (3 saved)\n- LeaveRequest (existing, UNCHANGED anchor): id, employeeId, leaveTypeCode, startDate, endDate, requestedDays, reason, status, approverId, approvalComment, submittedAt, decidedAt, cancelledBy, cancelledAt, reversesRequestId. This feature adds no stored field and no state; it changes only how the entity is listed and what the list row carries. The original APPROVED row and its CANCELLED reversal row remain two rows of the ONE entity (the reversal is a domain ROLE, per the GP-008 feature).\n- LeaveRequestListItem (NEW read projection): the full LeaveRequest shape plus employeeName: string | null, reversed: boolean, reversedAt: string | null (ISO-8601 UTC — the REVERSAL row's cancelledAt). One row per request; reversal rows excluded; never persisted; never the single-read or mutation-response shape. status on the row is the STORED status (GP-008). reversesRequestId stays on the shape for uniformity with LeaveRequestView and is always null on list rows.\n- ApprovalsQueueItem (existing web projection, EXTENDED): gains employeeName (copied from the source list row) and reversed (copied through; definitionally false for queue members). Membership unchanged.\n\nRELATIONSHIPS: LeaveRequestListItem is a 1:1 per-read projection of an original LeaveRequest row with its reversal row (when one exists) joined on; employeeName is a cross-entity enrichment from Employee via the employee module's existing display-name policy (getEmployeeNamesByIds, firstName + ' ' + lastName). ApprovalsQueueItem projects one SUBMITTED LeaveRequestListItem.\n\nLIFECYCLE STATES — NONE introduced or changed by this feature. The states that remain load-bearing, for architectureMdUpdate: LeaveRequest DRAFT | SUBMITTED | APPROVED | REJECTED | CANCELLED (APPROVED terminal and immutable per GP-008; a reversal row is born CANCELLED, terminal and inert); ApprovalsQueueItem AWAITING_DECISION -> RESOLVED; LeaveRequestListItem and LeaveRequestView have no lifecycle (immutable per-read projections). No transition was added, renamed, or removed.\n\nBUSINESS RULES (8 saved, all scope \"broad\" — every one is a foundational semantic, none buried narrow): (1) one row per request, exclusion living in the repository row read findByQuery, LIMIT/OFFSET paginating requests (owner decision e7705907); (2) server-side derivation of reversed/reversedAt from the paired reversal row, reversedAt = the reversal row's cancelledAt as ISO-8601 UTC, null only when not reversed, original's own status unchanged (GP-008), pairing never inferred client-side; (3) ONE display rule — displayLeaveStatus(status, reversed) — covering LeaveListPage and ApprovalsPage, dashboard out of scope (balances, not requests); (4) filters and queue membership bind to the STORED status, never the display projection (?status=APPROVED returns a reversed request; ?status=CANCELLED returns only in-place cancellations) — this is this feature's anti-BR-001 rule: the render-time relabel must never leak into query semantics; (5) one canonical display name, resolved server-side in one batched lookup, travelling with the row (owner decision a5c7de95); (6) the exclusion is list-scoped only — GET /leaves/:id and the audit trail unchanged, the reversal row stays in the database and in the trail (owner decision 0c1abc50, GP-008); (7) approvals queue membership unchanged (SUBMITTED, not-self, MANAGER|ADMIN) — a reversed request is definitionally APPROVED and can never enter the queue; (8) no SUM of leave days added, and the standing single-aggregate constraint reaffirmed for future work (owner decision e9dbf581).\n\nOPEN QUESTIONS — none. Every boundary/unit choice (reversedAt's unit and null-case, stored-status filtering, display-name composition, one-row-per-request) is settled by the feature text or an owner ruling and is recorded as binding. None of the past owner decisions proved stale; e7705907, e9dbf581, a5c7de95 and 0c1abc50 are applied verbatim and quoted in the rules.\n\nCONCERNS SURFACED (explicit, not silently resolved):\n1. Detail-page display gap (consequence of scope, not an open question): GET /leaves/:id is unchanged and exposes no reversal facts about an ORIGINAL row (reversesRequestId is null on an original), so LeaveDetailPage — not named by the display-rule scope — will show the stored APPROVED for a request the list shows as \"Cancelled\". The feature text settles this (\"GET /leaves/:id and the audit trail are unchanged\"); flagged so the chief can decide whether a future feature extends the display rule or reversal facts to the detail surface.\n2. Derivation independence: the repository derives reversed (reversal row exists) and reversedAt (its cancelledAt) independently and hedges that reversedAt may be null even when reversed. The domain's reversal flow — the only writer of reversal rows — always stamps cancelledAt, so the feature's null-case holds over everything the domain can produce; the hedge is defensive, not a second semantics. Rule 2 states the domain guarantee.\n3. Dependency direction unchanged: web modules reach the API through web-infrastructure-api and nothing else — already held by the module dependency map (web-leave -> web-infrastructure-api, web-employee -> web-infrastructure-api; web-approvals reaches the API only through web-leave/web-employee). Recorded here so the binding rule is visible without duplicating the map; no new domain content.\n4. Stale test artifact observed: scripts/smoke.js still asserts a second list row whose reversesRequestId is the original (the old two-row behavior), contradicting the one-row-per-request done-when. Test/QA concern, not domain — flagged for the application slice.\n\nGOLDEN PRINCIPLES: GP-008 honored (the original's status is never touched; the relabel is render-time only); GP-001 honored (the exclusion lives in the repository's row read, the single place); GP-002 untouched (this feature writes nothing; the trail is unchanged); GP-007 untouched (ids remain UUIDs on every projection); GP-005 unchanged (role-scoped visibility in LeaveService.list/getById is untouched; the name enrichment adds no visibility of its own — names resolve only for ids the caller may already see).",
+  "not_applicable_reason": "No open questions saved — every foundational semantic (one row per request, reversedAt unit and null-case, stored-status filtering, display-name composition, no-SUM constraint, list-scoped exclusion, queue membership) is decided by the feature text or an existing owner ruling and is recorded as a binding business rule rather than left open.",
+  "not_applicable_evidence": null
+}
