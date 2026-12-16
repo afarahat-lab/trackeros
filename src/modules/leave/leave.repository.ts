@@ -95,14 +95,31 @@ function mapRow(row: LeaveRequestRow): LeaveRequest {
 }
 
 /**
- * The list projection: the mapped request plus the reversal projection. `reversedAt`
- * is the reversal row's `cancelled_at` as ISO-8601 UTC — null when the request has not
- * been reversed, and possibly null even when `reversed` is true.
+ * The list projection: the full request re-typed for the wire. `LeaveRequestListItem`
+ * carries ISO-8601 UTC strings rather than the domain `Date`s of `LeaveRequest` (JSON
+ * has no date type, so the conversion happens exactly once, here, never at the route),
+ * `employeeName` starts null and is enriched by the service, and `reversedAt` is the
+ * reversal row's `cancelled_at` — null when the request has not been reversed, and
+ * possibly null even when `reversed` is true.
  */
 function mapListRow(row: LeaveRequestListRow): LeaveRequestListItem {
   return {
-    ...mapRow(row),
+    id: row.id,
+    employeeId: row.employee_id,
     employeeName: null,
+    leaveTypeCode: row.leave_type_code as LeaveTypeCode,
+    startDate: row.start_date.toISOString(),
+    endDate: row.end_date.toISOString(),
+    requestedDays: row.requested_days,
+    reason: row.reason,
+    status: row.status as LeaveStatus,
+    approverId: row.approver_id,
+    approvalComment: row.approval_comment,
+    submittedAt: row.submitted_at ? row.submitted_at.toISOString() : null,
+    decidedAt: row.decided_at ? row.decided_at.toISOString() : null,
+    cancelledBy: row.cancelled_by,
+    cancelledAt: row.cancelled_at ? row.cancelled_at.toISOString() : null,
+    reversesRequestId: row.reverses_request_id,
     reversed: row.reversed_id !== null,
     reversedAt: row.reversed_cancelled_at ? row.reversed_cancelled_at.toISOString() : null,
   };

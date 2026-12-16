@@ -109,9 +109,25 @@ class FakeLeaveRepository implements ILeaveRepository {
         // The reversal ROLE of this request, if any: its existence populates
         // `reversed`, its cancelledAt populates `reversedAt`.
         const reversal = this.rows.find((candidate) => candidate.reversesRequestId === row.id);
+        // The same projection the real SQL performs: every temporal field is the
+        // ISO-8601 UTC string, so the fake and the query cannot drift on typings.
         return {
-          ...row,
+          id: row.id,
+          employeeId: row.employeeId,
           employeeName: null,
+          leaveTypeCode: row.leaveTypeCode,
+          startDate: row.startDate.toISOString(),
+          endDate: row.endDate.toISOString(),
+          requestedDays: row.requestedDays,
+          reason: row.reason,
+          status: row.status,
+          approverId: row.approverId,
+          approvalComment: row.approvalComment,
+          submittedAt: row.submittedAt ? row.submittedAt.toISOString() : null,
+          decidedAt: row.decidedAt ? row.decidedAt.toISOString() : null,
+          cancelledBy: row.cancelledBy,
+          cancelledAt: row.cancelledAt ? row.cancelledAt.toISOString() : null,
+          reversesRequestId: row.reversesRequestId,
           reversed: reversal !== undefined,
           reversedAt: reversal?.cancelledAt ? reversal.cancelledAt.toISOString() : null,
         };

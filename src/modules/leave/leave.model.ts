@@ -34,6 +34,11 @@ export type CreateLeaveRequestInput = Omit<LeaveRequest, 'id'>;
  * projection `reversed` / `reversedAt`, derived from the reversal row that references
  * the request. Never persisted, never returned by the single-read endpoint.
  *
+ * Unlike `LeaveRequest`, whose date fields are domain `Date`s, every temporal field
+ * here is the WIRE value — an ISO-8601 UTC string — because the list read is a
+ * serialization boundary (JSON has no date type); the repository performs that
+ * conversion exactly once, and the service adds only `employeeName`.
+ *
  * `status` here is the STORED status (GP-008): the reversed -> CANCELLED display
  * projection is applied by the client, not on the backend.
  */
@@ -42,17 +47,17 @@ export interface LeaveRequestListItem {
   employeeId: string;
   employeeName: string | null;
   leaveTypeCode: LeaveTypeCode;
-  startDate: Date;
-  endDate: Date;
+  startDate: string;
+  endDate: string;
   requestedDays: number;
   reason: string | null;
   status: LeaveStatus;
   approverId: string | null;
   approvalComment: string | null;
-  submittedAt: Date | null;
-  decidedAt: Date | null;
+  submittedAt: string | null;
+  decidedAt: string | null;
   cancelledBy: string | null;
-  cancelledAt: Date | null;
+  cancelledAt: string | null;
   reversesRequestId: string | null;
   reversed: boolean;
   reversedAt: string | null;
