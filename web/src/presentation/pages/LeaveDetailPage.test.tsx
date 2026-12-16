@@ -163,6 +163,8 @@ describe('LeaveDetailPage', () => {
     expect(
       await screen.findByRole('button', { name: 'Submit' }),
     ).toBeInTheDocument();
+    expect(screen.getByText('Status: Draft')).toBeInTheDocument();
+    expect(screen.queryByText('Status: DRAFT')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Approve' }),
@@ -256,7 +258,7 @@ describe('LeaveDetailPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Status: SUBMITTED')).toBeInTheDocument();
+      expect(screen.getByText('Status: Submitted')).toBeInTheDocument();
     });
     expect(submit).toHaveBeenCalledWith('leave-1');
     expect(getById).toHaveBeenCalledTimes(1);
