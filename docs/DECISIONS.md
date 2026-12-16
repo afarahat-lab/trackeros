@@ -149,5 +149,7 @@ input to decision logic. Two questions needed owner rulings first:
 10. **`GET /leaves/:id` is not extended with reversal information** (ruling `0b1faeeb`); that is a
     future feature. The resulting asymmetry is accepted for now: the leave LIST renders a
     reversed request as 'Cancelled' (the display rule relabels a reversed row), while the
-    original row's own DETAIL page keeps showing its STORED status — raw enum text today, the
-    detail page being outside the phases built so far — so it never reads 'Cancelled' there.
+    original row's own DETAIL page keeps showing its STORED status — via the label map since a
+    later phase of this feature wired `leaveStatusLabel(request.status)` into `LeaveDetailPage`
+    ('Approved' for a reversed APPROVED row; still no `displayLeaveStatus` there, the detail
+    view carrying no reversal flag) — so it never reads 'Cancelled' there.
