@@ -140,6 +140,24 @@ Represents employee data managed by the `employee` module, including employee re
 | updatedAt | Date | true |
 | deletedAt | Date \| null | false |
 
+### EmployeeNameLookup
+
+The batched display-name read other modules use to resolve employee names by id (added by the employee batched display-name lookup feature). `IEmployeeRepository.findNamesByIds(ids, client?)` returns a row per resolved id:
+
+| Field | Type | Required |
+|-------|------|----------|
+| id | string | true |
+| firstName | string | true |
+| lastName | string | true |
+
+**Contract** — `IEmployeeService.getEmployeeNamesByIds(ids: string[]): Promise<Map<string, string>>` is the module-boundary method (the leave module's `list()` enrichment is the consumer); the repository method is its single backing read.
+
+- ONE batched query — `SELECT id, first_name, last_name FROM employees WHERE id = ANY($1)`, filtered on the employees primary key — replaces the former per-id `findById` loop (N+1).
+- The SERVICE composes the display name as exactly `firstName + ' ' + lastName`; the repository projects only these three columns, so `passwordHash` and every other column stay behind the repository boundary.
+- An id the repository does not resolve is simply absent from the returned Map — the leave module maps that to `employeeName: null`. No error is raised.
+- An empty `ids` array short-circuits to an empty Map without touching the repository.
+- The optional trailing `client?: PoolClient` follows the transaction-boundary convention (AGENTS.md rule 5) so the read can join a caller's transaction; the read opens no transaction of its own.
+
 ## policy
 
 Represents leave policy data managed by the `policy` module, including policy definitions, rules, and leave entitlement configurations.
