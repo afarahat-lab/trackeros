@@ -163,6 +163,46 @@ describe('ApprovalsService', () => {
     expect(result[0].reversed).toBe(false);
   });
 
+  it('getQueue copies employeeName and reversed verbatim from the source list row', async () => {
+    const named = makeLeave({
+      id: 'leave-named',
+      employeeId: 'emp-2',
+      employeeName: 'Grace Hopper',
+      reversed: true,
+    });
+    const unnamed = makeLeave({
+      id: 'leave-unnamed',
+      employeeId: 'emp-3',
+      employeeName: null,
+      reversed: false,
+    });
+    const list = vi.fn<ILeaveService['list']>(() =>
+      Promise.resolve([named, unnamed]),
+    );
+    const service = new ApprovalsService(
+      makeLeaveService({ list }),
+      makeEmployeeService(
+        vi.fn<IEmployeeService['getMe']>(() => Promise.resolve(profile)),
+      ),
+    );
+
+    const result = await service.getQueue();
+
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(result).toHaveLength(2);
+    const byRequestId = new Map(result.map((item) => [item.requestId, item]));
+    const namedItem = byRequestId.get('leave-named');
+    const unnamedItem = byRequestId.get('leave-unnamed');
+    expect(namedItem).toMatchObject({
+      employeeName: named.employeeName,
+      reversed: named.reversed,
+    });
+    expect(unnamedItem).toMatchObject({
+      employeeName: unnamed.employeeName,
+      reversed: unnamed.reversed,
+    });
+  });
+
   it('getQueue applies the same SUBMITTED/non-own filter for an ADMIN profile', async () => {
     const admin: EmployeeProfile = {
       ...profile,

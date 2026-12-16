@@ -115,6 +115,27 @@ describe('LeaveService', () => {
     await expect(service.list()).rejects.toBe(error);
   });
 
+  it('list returns a reversed row verbatim with no client-side reversal inference', async () => {
+    const reversedRow: LeaveRequestListItem = {
+      ...listItem,
+      employeeName: null,
+      status: LeaveStatus.APPROVED,
+      reversed: true,
+      reversedAt: '2024-07-10T12:00:00.000Z',
+    };
+    const getLeaves = vi.fn<IApiClient['getLeaves']>(() =>
+      Promise.resolve([reversedRow]),
+    );
+    const service = new LeaveService(makeApiClient({ getLeaves }));
+
+    const result = await service.list();
+
+    expect(result).toEqual([reversedRow]);
+    expect(result[0].status).toBe(LeaveStatus.APPROVED);
+    expect(result[0].reversed).toBe(true);
+    expect(result[0]).toBe(reversedRow);
+  });
+
   it('getById propagates the API client error unchanged (including 404)', async () => {
     const error = new ApiError('Not found', 404);
     const apiClient = makeApiClient({
