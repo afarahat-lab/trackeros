@@ -1,0 +1,167 @@
+{
+  "successCriteria": [
+    {
+      "description": "LeaveListPage renders exactly ONE row per item returned by ILeaveService.list(): with a mocked list containing a single row with reversed: true and stored status APPROVED, exactly one row is rendered, its displayed status text is CANCELLED, and the stored APPROVED value never appears in that row.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "LeaveListPage renders a non-reversed row's stored status verbatim: a mocked row with reversed: false and status REJECTED renders REJECTED and never CANCELLED (no page-level relabeling).",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "LeaveListPage performs no filtering pass of its own: the Vitest suite asserts the list mock is called exactly once per mount (no second or filtered call, no per-row reads) and the number of rendered rows equals the number of rows the mock returned — including a reversed row, which is neither dropped nor duplicated.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "ApprovalsPage renders the employee display name on a queue row when employeeName is non-null, and the truncated employeeId does NOT render in that case (Vitest: a queue item with a resolved name shows the name and no truncated-id text).",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "ApprovalsPage falls back to the truncated employeeId ONLY when employeeName is null: with a null name the truncated id renders (and the full id never does); with a resolved name the fallback never renders.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "ApprovalsPage renders a pending row's status through the shared display rule: a queue item with reversed: true displays CANCELLED and the stored SUBMITTED value never appears in that row.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "After a decision resolves, the replaced row keeps the employee name the pending row displayed, shows the returned view's own stored status, and the queue is NOT re-fetched (getQueue still called exactly once; the pending row's action controls are gone).",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "The web project passes its quality gates with the phase's files included: strict TypeScript typecheck (tsc --noEmit, no `any`), ESLint, and the full Vitest suite for web/ run green.",
+      "testable": true,
+      "layer": "integration"
+    }
+  ],
+  "constraints": [
+    "Vitest is the only web test runner — no Jest in web/ (owner decision 2026-11-20, AGENTS.md). The two phase test files stay Vitest + Testing Library.",
+    "Strict TypeScript with no `any` (HARNESS rule no-any, CI-enforced): the pages consume the existing shared types (LeaveRequestListItem, LeaveRequestView, LeaveStatus, ApprovalsQueueItem) and declare no new row/status type of their own.",
+    "Module entry is via index.ts only (AGENTS.md rule 1): pages import displayLeaveStatus/ILeaveService from the web-leave barrel and IApprovalsService/ApprovalsQueueItem from the web-approvals barrel — never a deep import of leave.display.ts or approvals.service.ts.",
+    "GP-008 display-only discipline: the pages never mutate, write back, or client-side-infer status/reversed/reversedAt — the stored status travels untouched and the reversed→CANCELLED relabel exists only at render time via the shared display rule.",
+    "All dates render through the shared UTC formatter (web/src/shared/date/index.ts formatUtcDate) — never browser-local time (docs/ARCHITECTURE.md binding rule: all API dates render in UTC).",
+    "Scope discipline: only the four phase files change (the two page components + the two Vitest test files). No new dependency, no change to web-leave, web-approvals, web/src/shared/types, api-client, the router/DI wiring, or anything under src/.",
+    "Read-only render phase — golden-principle accounting: no state change occurs client-side, so GP-002 (audit) is not triggered; no new endpoint or role gate, so GP-005 stays where it is (backend service + existing web guards); no transaction/unit-of-work involvement (that contract governs the API's data-access layer, not client rendering); GP-006 applies — a rejected service promise renders the page's error state, never an unhandled rejection."
+  ],
+  "outOfScope": [
+    "DashboardPage — it renders leave BALANCES, not leave requests; untouched by this phase.",
+    "LeaveDetailPage and the single-request read — unchanged; the detail view keeps the row's own stored status (no reversed→CANCELLED projection there).",
+    "Any change to web-leave or web-approvals services/types — ILeaveService.list(), ApprovalsQueueItem, displayLeaveStatus's implementation, api-client — all ratified in Phase 3 and consumed verbatim here.",
+    "Backend (src/) and the mobile client — no API, repository, route, or wire-contract change; GET /leaves was ratified in Phase 1, the batched name lookup in Phase 2.",
+    "Rendering employeeName on LeaveListPage — the phase specifies only row cardinality and the status cell there (the list shows the viewer's own requests); a name column is not committed. Also out of scope: docs/ARCHITECTURE.md updates (handled by the platform's architecture-update flow)."
+  ],
+  "ambiguities": [],
+  "entityInvariants": [
+    {
+      "entity": "LeaveRequestListItem (web/src/shared/types/index.ts)",
+      "mustExistOrExtend": true,
+      "invariant": "Consumed read-only by both pages: `status` is the STORED status (a reversed row still carries APPROVED), `reversed`/`reversedAt` are projection inputs never rewritten, and no page infers reversal client-side or persists any of the three. The row's identity (id) keys rendering, so one list item yields exactly one rendered row."
+    },
+    {
+      "entity": "DisplayedLeaveStatus (derived value object, reconciled.json)",
+      "mustExistOrExtend": true,
+      "invariant": "Recomputed per render by displayLeaveStatus(status, reversed) = reversed ? CANCELLED : status; projects onto the raw LeaveStatus enum, introduces no new value, is never stored or transitioned, and has exactly ONE home (web-leave's leave.display.ts, exported via the module barrel). Every row-rendering surface — LeaveListPage and ApprovalsPage alike — consumes it; none re-declares it."
+    },
+    {
+      "entity": "ApprovalsQueueItem (web/src/modules/approvals/approvals.service.ts)",
+      "mustExistOrExtend": true,
+      "invariant": "employeeName is the value copied from the source list row, null preserved end-to-end (never replaced by a synthetic value in the data path); reversed is copied read-only; status is SUBMITTED while pending. The truncated-employeeId substitution happens only at render time and only on null — the service and the page's state never pre-substitute it."
+    },
+    {
+      "entity": "LeaveRequestView (post-decision row in ApprovalsPage)",
+      "mustExistOrExtend": true,
+      "invariant": "The decided row renders the returned view's own STORED status (LeaveRequestView carries no reversed flag, and queue rows are never reversed per reconciled.json, so the identity projection through the shared display rule is faithful); the page never relabels it and never re-fetches the row. The employee name shown is the one the pending row displayed, carried in page state — not read from the view."
+    }
+  ],
+  "interfaceConstraints": [
+    {
+      "operation": "ILeaveService.list() (web/src/modules/leave)",
+      "authRule": "Unchanged — role-scoped visibility is enforced server-side (Phase 1); the page adds no role branch and passes no actor or filter.",
+      "idempotent": true,
+      "errorSemantics": "A rejected promise renders the page's error state (role=\"alert\") — never an unhandled rejection (GP-006); an empty list renders the explicit empty state, not an error."
+    },
+    {
+      "operation": "IApprovalsService.getQueue() (web/src/modules/approvals)",
+      "authRule": "Unchanged — membership (SUBMITTED + not-self, MANAGER/ADMIN surface) was ratified in Phase 3; the page filters nothing.",
+      "idempotent": true,
+      "errorSemantics": "A rejected promise renders the error state; the page must not catch-and-retry or re-filter the result."
+    },
+    {
+      "operation": "IApprovalsService.decide(requestId, action) (web/src/modules/approvals)",
+      "authRule": "Unchanged — delegates verbatim to web-leave approve/reject (Phase 3); the page reaches the API only through this service.",
+      "idempotent": false,
+      "errorSemantics": "On rejection the page surfaces the error state and KEEPS the pending row (the row is not removed or blanked); on resolution the pending row is replaced in place by the returned LeaveRequestView without re-fetching the queue."
+    },
+    {
+      "operation": "displayLeaveStatus(status: LeaveStatus, reversed: boolean): LeaveStatus (web/src/modules/leave/leave.display.ts)",
+      "authRule": "N/A — pure client-side projection; carries no authority of its own.",
+      "idempotent": true,
+      "errorSemantics": "Total over every LeaveStatus value and either boolean — never throws, never returns a value outside the LeaveStatus enum."
+    }
+  ],
+  "consistencyRequirements": [
+    {
+      "requirement": "The display rule is consumed, never copied: both pages import displayLeaveStatus from the web-leave barrel (which re-exports web/src/modules/leave/leave.display.ts). No `reversed ?` status ternary and no local CANCELLED-relabel may appear anywhere under web/src/presentation/pages/ — if the barrel export is found missing, restore the export in the barrel rather than deep-importing or duplicating the rule.",
+      "referencePath": "web/src/modules/leave/index.ts"
+    },
+    {
+      "requirement": "Test fixtures are built from the canonical web types: LeaveRequestListItem (including employeeName, reversed, reversedAt) and the LeaveStatus/LeaveTypeCode enums from web/src/shared/types/index.ts. Neither test file may re-declare a local row shape or string-literal the enum values where the enums exist.",
+      "referencePath": "web/src/shared/types/index.ts"
+    },
+    {
+      "requirement": "ApprovalsPage test fixtures match the Phase 3-ratified ApprovalsQueueItem shape exactly (requestId, employeeId, employeeName, reversed, leaveTypeCode, startDate, endDate, status) and the service fakes implement IApprovalsService (getQueue/decide) — no invented queue fields, no second queue-item type in the tests.",
+      "referencePath": "web/src/modules/approvals/approvals.service.ts"
+    },
+    {
+      "requirement": "The truncated-id fallback keeps the behavior already pinned by the existing page and test — the first 8 characters of employeeId in the monospace-styled employee cell — rather than inventing a new truncation length or dropping the styling assertion; the phase ratifies or corrects drift in place, it does not redesign the fallback.",
+      "referencePath": "web/src/presentation/pages/ApprovalsPage.test.tsx"
+    },
+    {
+      "requirement": "Date cells in both pages render through the shared UTC formatter (formatUtcDate, 'YYYY-MM-DD' UTC) exactly as the existing pages do — no local Intl.DateTimeFormat or toISOString slicing in page code or test expectations.",
+      "referencePath": "web/src/shared/date/index.ts"
+    },
+    {
+      "requirement": "The extended tests follow the existing page-test pattern in this file: Vitest + Testing Library, service fakes assembled from Partial<ILeaveService>/Partial<IApprovalsService> overrides, MemoryRouter wrapper for pages rendering Links, and user-visible text/role queries rather than implementation details.",
+      "referencePath": "web/src/presentation/pages/LeaveListPage.test.tsx"
+    }
+  ],
+  "integrationPoints": [
+    {
+      "target": "web/src/modules/leave/index.ts (web-leave barrel)",
+      "why": "The pages' only import surface for ILeaveService and displayLeaveStatus. Phase 3 added the displayLeaveStatus export; this phase verifies it is present and consumes it — a missing export is corrected here, never by deep-importing leave.display.ts."
+    },
+    {
+      "target": "web/src/modules/approvals/index.ts (web-approvals barrel)",
+      "why": "ApprovalsPage's only import surface for IApprovalsService and ApprovalsQueueItem; the queue-item shape and decide delegation were ratified in Phase 3 and are consumed unchanged."
+    },
+    {
+      "target": "web/src/shared/types/index.ts (web-shared-types)",
+      "why": "Supplies LeaveRequestListItem, LeaveRequestView, LeaveStatus and LeaveTypeCode to both pages and both test files; unchanged by this phase — the pages adapt to it, never the reverse."
+    },
+    {
+      "target": "web/src/presentation/ (App router / page prop wiring)",
+      "why": "Both pages are already routed and receive their services as props; the phase verifies rendering only — no route, guard, or dependency-injection change is expected."
+    }
+  ],
+  "scope": {
+    "affectedDomains": [
+      "web-presentation-pages (LeaveListPage, ApprovalsPage)",
+      "web-leave display-rule consumption",
+      "web-approvals queue rendering",
+      "web test suite (Vitest)"
+    ],
+    "affectedLayers": [
+      "presentation (React page components)",
+      "web unit tests (Vitest + Testing Library)"
+    ],
+    "isBreakingChange": false,
+    "estimatedComplexity": "small"
+  }
+}
