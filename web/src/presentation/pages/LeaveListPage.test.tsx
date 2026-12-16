@@ -89,22 +89,23 @@ describe('LeaveListPage', () => {
   });
 
   it('renders CANCELLED for a reversed row', async () => {
-    const leaveService = buildLeaveService({
-      list: vi.fn().mockResolvedValue([
-        buildListItem({
-          id: 'leave-1',
-          status: LeaveStatus.APPROVED,
-          reversed: true,
-          reversedAt: '2025-02-01T00:00:00.000Z',
-        }),
-      ]),
-    });
+    const list = vi.fn().mockResolvedValue([
+      buildListItem({
+        id: 'leave-1',
+        status: LeaveStatus.APPROVED,
+        reversed: true,
+        reversedAt: '2025-02-01T00:00:00.000Z',
+      }),
+    ]);
+    const leaveService = buildLeaveService({ list });
 
     renderPage(leaveService);
 
     const row = await screen.findByRole('listitem');
     expect(row).toHaveTextContent(LeaveStatus.CANCELLED);
     expect(row).not.toHaveTextContent(LeaveStatus.APPROVED);
+    // The page renders whatever `list()` returned: no extra filtering call.
+    expect(list).toHaveBeenCalledTimes(1);
   });
 
   it('renders a non-reversed row with its own status unchanged', async () => {
