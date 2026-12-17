@@ -82,12 +82,18 @@ spell — imported only through the web-leave barrel `web/src/modules/leave/inde
   shared `LeaveStatus`, and the label map is keyed on that same enum. No parallel status type or
   view shape exists.
 
-`LeaveListPage` is the first consumer switched; `ApprovalsPage` and `LeaveDetailPage` still render
-the raw enum and are expected to import these same names when their phase lands. Rejected: letting
+Rollout complete (2026-12-04): all three rendering surfaces go through the map. `LeaveListPage` and
+`ApprovalsPage` compose `labelLeaveStatus(displayLeaveStatus(...))` — both hold the reversal
+projection (`LeaveRequestListItem.reversed`; the approvals queue's pending rows carry `item.reversed`,
+and its decided rows project with `false` because a just-decided row cannot be reversed) — while
+`LeaveDetailPage` spells the stored status directly, `labelLeaveStatus(request.status)`, because the
+single-read endpoint returns no reversal projection to project with. Rejected: letting
 each rendering surface keep its own label strings or render the enum directly — the same
 rule-expressed-twice drift `displayLeaveStatus` exists to prevent, one level down. Covered by
 `web/src/modules/leave/leave.display.test.ts` (one fixed label per value, exactly the five enum
-keys, and the composition property for reversed and non-reversed rows).
+keys, and the composition property for reversed and non-reversed rows) and by the page tests
+(`ApprovalsPage.test.tsx`, `LeaveDetailPage.test.tsx`), which assert the spelled labels
+('Cancelled', 'Approved', 'Rejected', 'Status: Submitted') rather than the raw enum.
 
 # Operator clarification decisions
 
