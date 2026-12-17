@@ -52,6 +52,43 @@ Architecture: Modular monolith (corporate-ops-web-mobile template, tier 1)
 > what the template wants to change, and the revert did not touch the template.
 ---
 
+## ADR-006 — Leave-status labels: one home, spelled after projection
+
+Date: 2026-12-04
+Status: Accepted
+
+Decision: A leave status reaches the user as a human-readable word, never as the raw enum value,
+and the label of every stored `LeaveStatus` has exactly one home: `LEAVE_STATUS_LABELS` in
+`web/src/modules/leave/leave.display.ts`, beside the display rule it composes with
+(`displayLeaveStatus`). The one way a surface renders a row's status is
+`labelLeaveStatus(displayLeaveStatus(request.status, request.reversed))` — project first, then
+spell — imported only through the web-leave barrel `web/src/modules/leave/index.ts`
+(architecture rule 1).
+
+- **Totality is compile-enforced, not convention.** The map is typed `Record<LeaveStatus, string>`,
+  so adding a `LeaveStatus` value without a label fails `tsc --noEmit` at the map instead of
+  rendering a missing label. `labelLeaveStatus` is total and non-throwing by construction: no
+  fallback branch, no `undefined` case.
+- **Composition order is fixed: projection, then spelling.** A reversed row projects to CANCELLED
+  whatever its stored status, so it always reads "Cancelled"; a non-reversed row labels its own
+  stored status. The projection stays read-only (GP-008): neither the projected status nor a label
+  is ever written back into a stored value, a wire shape or a `?status=` filter, which keep
+  operating on the STORED enum.
+- **No localisation mechanism.** The five labels are fixed strings — Draft, Submitted, Approved,
+  Rejected, Cancelled — with no i18n infrastructure behind them. Introducing localisation means
+  replacing this map, not extending it.
+- **"Displayed status" is not a type.** The reconciled architecture's `DisplayedLeaveStatus` is a
+  name for the pipeline stage, not a TypeScript construct: `displayLeaveStatus` still returns the
+  shared `LeaveStatus`, and the label map is keyed on that same enum. No parallel status type or
+  view shape exists.
+
+`LeaveListPage` is the first consumer switched; `ApprovalsPage` and `LeaveDetailPage` still render
+the raw enum and are expected to import these same names when their phase lands. Rejected: letting
+each rendering surface keep its own label strings or render the enum directly — the same
+rule-expressed-twice drift `displayLeaveStatus` exists to prevent, one level down. Covered by
+`web/src/modules/leave/leave.display.test.ts` (one fixed label per value, exactly the five enum
+keys, and the composition property for reversed and non-reversed rows).
+
 # Operator clarification decisions
 
 Answers an operator gave to a clarification the platform raised, recorded so the same question is
