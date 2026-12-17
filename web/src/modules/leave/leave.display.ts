@@ -20,3 +20,33 @@ export function displayLeaveStatus(
 ): LeaveStatus {
   return reversed ? LeaveStatus.CANCELLED : status;
 }
+
+/**
+ * The ONE home for the human-readable label of every stored `LeaveStatus`.
+ *
+ * Beside `displayLeaveStatus` because the two compose: a surface first projects
+ * the row's displayed status (`displayLeaveStatus`) and then spells it
+ * (`labelLeaveStatus`). The `Record<LeaveStatus, string>` typing makes totality
+ * compile-enforced — adding an enum value without a label is a type error, not
+ * a silently missing label at render time.
+ *
+ * Like `displayLeaveStatus` it is a pure projection: it mutates nothing, does
+ * no I/O, has no state and no localisation mechanism — one fixed label per
+ * stored status.
+ */
+export const LEAVE_STATUS_LABELS: Record<LeaveStatus, string> = {
+  [LeaveStatus.DRAFT]: 'Draft',
+  [LeaveStatus.SUBMITTED]: 'Submitted',
+  [LeaveStatus.APPROVED]: 'Approved',
+  [LeaveStatus.REJECTED]: 'Rejected',
+  [LeaveStatus.CANCELLED]: 'Cancelled',
+};
+
+/**
+ * The human-readable label for a stored `LeaveStatus`: pure, total and
+ * stateless — every value of the enum yields exactly one label, and no input
+ * can make it throw.
+ */
+export function labelLeaveStatus(status: LeaveStatus): string {
+  return LEAVE_STATUS_LABELS[status];
+}
