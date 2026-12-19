@@ -1,0 +1,124 @@
+{
+  "successCriteria": [
+    {
+      "description": "web-leave exports `leaveStatusLabel` as a total `Record<LeaveStatus, string>` keyed on exactly the five LeaveStatus values — DRAFT→'Draft', SUBMITTED→'Submitted', APPROVED→'Approved', REJECTED→'Rejected', CANCELLED→'Cancelled'. Totality is compiler-enforced by the Record type (a future LeaveStatus member without a label fails `tsc --noEmit`), and the export IS the Record, not a function.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "`displayLeaveStatus(status, reversed)` in web/src/modules/leave/leave.display.ts is unchanged: same signature `(status: LeaveStatus, reversed: boolean) => LeaveStatus`, same body, still exported. No behavioural or signature drift from the current implementation.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "`leaveStatusLabel` is re-exported from web/src/modules/leave/index.ts beside `displayLeaveStatus`, so `import { leaveStatusLabel } from '../../modules/leave/index'` resolves for presentation pages.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "A new Vitest unit test (web/src/modules/leave/leave.display.test.ts) exercises `leaveStatusLabel` for ALL FIVE LeaveStatus values asserting 'Draft', 'Submitted', 'Approved', 'Rejected', 'Cancelled', plus the reversed composition `expect(leaveStatusLabel[displayLeaveStatus(LeaveStatus.APPROVED, true)]).toBe('Cancelled')`; the web test suite (`vitest run`) passes with it.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "LeaveListPage renders each row's status as the label of the displayed status — `leaveStatusLabel[displayLeaveStatus(request.status, request.reversed)]` — so a reversed APPROVED row displays 'Cancelled', and the page source spells no status-label string literal itself.",
+      "testable": true,
+      "layer": "unit"
+    },
+    {
+      "description": "LeaveListPage.test.tsx asserts labels instead of raw enum text: the reversed APPROVED row asserts 'Cancelled' and NOT 'Approved'; the non-reversed REJECTED row asserts 'Rejected' and NOT 'Cancelled'; the in-place CANCELLED row asserts 'Cancelled'. Every other test in the file (fixtures, helpers, link/empty/error cases) is unchanged, and the web Vitest suite is green.",
+      "testable": true,
+      "layer": "unit"
+    }
+  ],
+  "constraints": [
+    "No service, API, or transport change: ILeaveService/LeaveService, leave.actions.ts, leave.validation.ts, the balance services, and everything under web/src/shared/types/ are untouched — this phase adds a presentation mapping and its first consumer only (reconciled.json web-leave 'owns' list marks those files UNCHANGED).",
+    "The export IS the Record: pages consume it by bracket indexing (`leaveStatusLabel[status]`), never by calling it. Do not wrap it in a function, do not add a default/fallback label, and do not add a second named type for it (reconciled.json: 'no new named TypeScript type is required').",
+    "Keep `displayLeaveStatus` exactly as it is — same signature, body and export; this phase adds beside it, it does not modify it. Its doc comment's 'ONE home for this rule' role is extended, not relocated.",
+    "Web tests use Vitest, not Jest (HARNESS stack: 'Jest (API) / Vitest (web)'; AGENTS.md Stack conventions). The new test file lives beside the source it tests.",
+    "No page spells a label literal: LeaveListPage.tsx must contain none of 'Draft'/'Submitted'/'Approved'/'Rejected'/'Cancelled' as status text — all status text flows through the web-leave export (reconciled.json web-presentation-pages binding page rule).",
+    "LeaveListPage.test.tsx: only the three status assertions change; the buildLeaveService/buildListItem helpers, fixtures, and every other test (link rendering, empty list, reversed-exactly-once) stay as they are."
+  ],
+  "outOfScope": [
+    "ApprovalsPage and LeaveDetailPage label wiring (queue rows, decided rows, stored-status detail render) and their tests — Phase 2 per PLAN.md; this phase lands the export and LeaveListPage only.",
+    "Any change to web/src/shared/types/ (LeaveStatus members, LeaveRequestView/LeaveRequestListItem shapes) or to the GET /leaves and GET /leaves/:id response contracts — the stored status and `reversed` projection data stay exactly as they are.",
+    "Backend/API changes, new npm dependencies, i18n/pluralisation of labels, and label rendering on any surface other than LeaveListPage (Login, Dashboard, RequestLeave, guards/components are untouched)."
+  ],
+  "ambiguities": [],
+  "entityInvariants": [
+    {
+      "entity": "LeaveStatusLabel (web-leave status-label catalog)",
+      "mustExistOrExtend": true,
+      "invariant": "Total over exactly the five LeaveStatus values — one label per status, defined once (DRAFT→'Draft', SUBMITTED→'Submitted', APPROVED→'Approved', REJECTED→'Rejected', CANCELLED→'Cancelled'). Exhaustiveness is enforced by the Record<LeaveStatus, string> type: a LeaveStatus member added without a label is a compile error, never a silent 'undefined' render. Pure presentation data: never persisted, never sent to or received from the API, never a filter value. Any future status or label change happens only here."
+    },
+    {
+      "entity": "DisplayedLeaveStatus (render-time composition of stored status + reversal projection + label)",
+      "mustExistOrExtend": true,
+      "invariant": "The label is applied to the DISPLAYED status, never the stored one: displayed = displayLeaveStatus(storedStatus, reversed); rendered text = leaveStatusLabel[displayed]. The stored `status` on LeaveRequestListItem/LeaveRequestView is never mutated by rendering (GP-008 lifecycle immutability), and `reversed` is read-only projection data that is never written back — so a reversed request renders 'Cancelled' while its stored status stays APPROVED."
+    }
+  ],
+  "interfaceConstraints": [
+    {
+      "operation": "web-leave exports `leaveStatusLabel` as a bracket-indexed Record (not a callable)",
+      "authRule": "n/a — client-side presentation data; no endpoint, no RBAC surface.",
+      "idempotent": false,
+      "errorSemantics": "Exhaustiveness is a compile-time property of Record<LeaveStatus, string>: an unlabelled status cannot typecheck. There is no runtime fallback/default label and no throw path; consuming an impossible key is prevented by the type, not handled at runtime."
+    },
+    {
+      "operation": "Presentation pages obtain status labels only through the web-leave module index",
+      "authRule": "n/a — client-side module boundary, not an API surface.",
+      "idempotent": false,
+      "errorSemantics": "Importing from leave.display.ts directly (bypassing the index) violates the module boundary (AGENTS.md Architecture rule 1) and must not appear in the diff; the index re-export is the single public path for both displayLeaveStatus and leaveStatusLabel."
+    }
+  ],
+  "consistencyRequirements": [
+    {
+      "requirement": "The label mapping's ONE home is beside the existing `displayLeaveStatus` in web/src/modules/leave/leave.display.ts — it must NOT be placed in web/src/shared/types/; web-shared-types explicitly does not own the label mapping (reconciled.json, web-shared-types 'owns' list: 'Explicitly NOT owned here').",
+      "referencePath": "web/src/modules/leave/leave.display.ts"
+    },
+    {
+      "requirement": "Reuse the existing module-index re-export pattern: extend the current `export { displayLeaveStatus } from './leave.display';` line in web/src/modules/leave/index.ts to also export `leaveStatusLabel`, matching how every other web-leave symbol (LeaveService, canApproveLeave, validateLeaveRequestInput, BalanceService) is published through the index.",
+      "referencePath": "web/src/modules/leave/index.ts"
+    },
+    {
+      "requirement": "The five label strings must match the reconciled canonical set exactly — DRAFT→'Draft', SUBMITTED→'Submitted', APPROVED→'Approved', REJECTED→'Rejected', CANCELLED→'Cancelled' (capitalised words, not enum-text echoes) — per the reconciled `LeaveStatusLabel` entity, which also records the binding decision that the export IS the Record consumed by bracket indexing (the call notation `leaveStatusLabel(status)` was explicitly corrected away).",
+      "referencePath": ".gestalt/f8856db8-7517-442f-a0fd-3f1a8fbcefb8/architecture/reconciled.json"
+    },
+    {
+      "requirement": "Follow the existing web unit-test pattern: Vitest imports (`describe`/`expect`/`it` from 'vitest'), colocated `*.test.ts` beside the source under web/src/modules/leave/, and the enum imported from '../../shared/types/index' — mirroring web/src/modules/leave/leave.actions.test.ts. Jest is API-only; web tests must not use Jest globals or jest.mock.",
+      "referencePath": "web/src/modules/leave/leave.actions.test.ts"
+    },
+    {
+      "requirement": "Key the Record on the canonical `LeaveStatus` enum imported from web/src/shared/types/index — the enum and its five members (DRAFT, SUBMITTED, APPROVED, REJECTED, CANCELLED) are UNCHANGED by this phase (reconciled.json: web-shared-types owns the enum; no member is added, renamed or re-valued), and `LeaveRequestListItem.status`/`.reversed` keep their current types.",
+      "referencePath": "web/src/shared/types/index.ts"
+    }
+  ],
+  "integrationPoints": [
+    {
+      "target": "web/src/modules/leave/index.ts (web-leave module index)",
+      "why": "The single public import path pages use for displayLeaveStatus and the new leaveStatusLabel; Phase 2 (ApprovalsPage, LeaveDetailPage) consumes the same export, so the re-export added here is the contract the next phase builds on."
+    },
+    {
+      "target": "web/src/shared/types/index (web-shared-types)",
+      "why": "Canonical home of the LeaveStatus enum the Record is keyed on and of LeaveRequestListItem.status/.reversed consumed by the page; imported by leave.display.ts and the new test, never modified."
+    },
+    {
+      "target": "web Vitest suite (`npm test` → `vitest run` in web/)",
+      "why": "The phase's verification gate: the new leave.display.test.ts and the updated LeaveListPage.test.tsx must pass under the web test runner (Vitest, not Jest), alongside `tsc --noEmit` which enforces the Record's totality."
+    }
+  ],
+  "scope": {
+    "affectedDomains": [
+      "web-leave (status display rules)",
+      "web-presentation-pages (LeaveListPage)",
+      "web-shared-types (import-only consumer of LeaveStatus)"
+    ],
+    "affectedLayers": [
+      "presentation (web SPA pages)",
+      "domain/module layer (web/src/modules/leave display helpers)",
+      "web unit tests (Vitest)"
+    ],
+    "isBreakingChange": false,
+    "estimatedComplexity": "small"
+  }
+}
