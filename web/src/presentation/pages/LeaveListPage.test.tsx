@@ -103,8 +103,8 @@ describe('LeaveListPage', () => {
     renderPage(leaveService);
 
     const row = await screen.findByRole('listitem');
-    expect(row).toHaveTextContent(LeaveStatus.CANCELLED);
-    expect(row).not.toHaveTextContent(LeaveStatus.APPROVED);
+    expect(row).toHaveTextContent('Cancelled');
+    expect(row).not.toHaveTextContent('Approved');
   });
 
   it('renders a non-reversed row with its own status unchanged', async () => {
@@ -121,8 +121,8 @@ describe('LeaveListPage', () => {
     renderPage(leaveService);
 
     const row = await screen.findByRole('listitem');
-    expect(row).toHaveTextContent(LeaveStatus.REJECTED);
-    expect(row).not.toHaveTextContent(LeaveStatus.CANCELLED);
+    expect(row).toHaveTextContent('Rejected');
+    expect(row).not.toHaveTextContent('Cancelled');
   });
 
   it('renders CANCELLED for a request cancelled in place', async () => {
@@ -139,7 +139,7 @@ describe('LeaveListPage', () => {
     renderPage(leaveService);
 
     const row = await screen.findByRole('listitem');
-    expect(row).toHaveTextContent(LeaveStatus.CANCELLED);
+    expect(row).toHaveTextContent('Cancelled');
   });
 
   it('renders a reversed request exactly once', async () => {
