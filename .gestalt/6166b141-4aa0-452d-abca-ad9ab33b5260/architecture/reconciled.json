@@ -1,0 +1,93 @@
+{
+  "domain_entities": [
+    {
+      "name": "LeaveStatusLabel",
+      "attributes": [
+        "mapping: Readonly<Record<LeaveStatus, string>> — total over LeaveStatus, exactly one entry per value, no default branch (canonical shape; the app slice's bare Record is the same decision stated loosely)",
+        "DRAFT -> 'Draft'",
+        "SUBMITTED -> 'Submitted'",
+        "APPROVED -> 'Approved'",
+        "REJECTED -> 'Rejected'",
+        "CANCELLED -> 'Cancelled'",
+        "input status: LeaveStatus — the DISPLAYED status (the output of displayLeaveStatus), never the raw stored status on a reversal-aware surface",
+        "output label: string — the exact text rendered; never sent to the API, never persisted"
+      ],
+      "purpose": "The single canonical mapping from a LeaveStatus value to the human-readable label the web app renders for it — the domain artifact of BVB-003 S5. It lives in exactly one place in the web leave module (web/src/modules/leave/leave.display.ts, beside displayLeaveStatus) and is exported through the module's index; every surface that renders a leave status renders it through this mapping and spells no label text itself. Pure, total and render-time only: no I/O, no persistence, no wire presence. Canonical code realization: the exported pure function leaveStatusLabel(status: LeaveStatus): string over a module-private total record — LeaveStatusLabel itself is the conceptual entity name, NOT an exported code symbol, so it cannot collide with the function."
+    }
+  ],
+  "modules": [
+    {
+      "name": "web-shared-types",
+      "path": "web/src/shared/types/",
+      "owns": [
+        "LeaveStatus — the canonical status enum (DRAFT | SUBMITTED | APPROVED | REJECTED | CANCELLED); UNCHANGED by this feature. Pure enum consumed by more than one module (web-leave, web-approvals, web-presentation-pages, web-employee), so per the shared-value-type placement rule it stays here and is NOT copied or redefined by the label mapping",
+        "LeaveRequestView / LeaveRequestListItem — read-only wire projections; unchanged wire shape (the feature alters no API response). The doc comment on LeaveRequestListItem, which today names displayLeaveStatus as the sole render-time projection, is refreshed to name the label step that follows it",
+        "EmployeeRole, LeaveTypeCode, EmploymentStatus, AuthSessionStatus, EmployeeProfile, LeaveBalanceView, LoginResponse, CreateLeaveRequestInput — unchanged"
+      ]
+    },
+    {
+      "name": "web-leave",
+      "path": "web/src/modules/leave/",
+      "owns": [
+        "leave.display.ts — the ONE home for status display rules: existing displayLeaveStatus(status, reversed) plus NEW leaveStatusLabel(status), the total LeaveStatus→label mapping (DRAFT→'Draft', SUBMITTED→'Submitted', APPROVED→'Approved', REJECTED→'Rejected', CANCELLED→'Cancelled') declared beside displayLeaveStatus as the feature mandates, backed by a module-private Readonly<Record<LeaveStatus, string>> so exhaustiveness over the enum is compile-enforced",
+        "index.ts — the module's public entry point; exports leaveStatusLabel alongside displayLeaveStatus so pages import it only through this barrel",
+        "leave.display.test.ts — NEW unit test covering all five labels and the reversed case (displayLeaveStatus applied first, then labelled)",
+        "ILeaveService/LeaveService, leave.actions.ts, leave.validation.ts, balance.service.ts — UNCHANGED; this feature adds no service method and no service interface"
+      ]
+    },
+    {
+      "name": "web-presentation-pages",
+      "path": "web/src/presentation/pages/",
+      "owns": [
+        "LeaveListPage.tsx — renders leaveStatusLabel(displayLeaveStatus(request.status, request.reversed)); a reversed row shows 'Cancelled'",
+        "ApprovalsPage.tsx — BOTH render sites go through the label: queue rows leaveStatusLabel(displayLeaveStatus(item.status, item.reversed)) and decided rows leaveStatusLabel(displayLeaveStatus(view.status, false))",
+        "LeaveDetailPage.tsx — renders leaveStatusLabel(request.status): the stored status only, because GET /leaves/:id carries no `reversed` and stays unchanged",
+        "LeaveListPage.test.tsx, ApprovalsPage.test.tsx, LeaveDetailPage.test.tsx — existing tests updated to assert the label each page now shows (e.g. 'Status: Submitted' instead of 'Status: SUBMITTED')",
+        "DashboardPage, LoginPage, RequestLeavePage and the App router — unchanged"
+      ]
+    }
+  ],
+  "dependency_map": [
+    {
+      "from_": "web-presentation-pages",
+      "to": "web-leave, web-shared-types"
+    },
+    {
+      "from_": "web-leave",
+      "to": "web-shared-types"
+    }
+  ],
+  "recommended_phases": [
+    {
+      "title": "Status label mapping in web-leave + leave list renders labels",
+      "rationale": "Foundation plus its primary consumer, in dependency order. Files: web/src/modules/leave/leave.display.ts (add leaveStatusLabel beside displayLeaveStatus, backed by a module-private Readonly<Record<LeaveStatus, string>> total over the enum), web/src/modules/leave/index.ts (export it through the barrel), web/src/modules/leave/leave.display.test.ts (NEW unit test: all five labels plus the reversed case — displayLeaveStatus first, then label), web/src/presentation/pages/LeaveListPage.tsx (render leaveStatusLabel(displayLeaveStatus(status, reversed))), web/src/presentation/pages/LeaveListPage.test.tsx (assert 'Cancelled' for a reversed row, labels otherwise). This slice alone satisfies two done-when items: the mapping unit test and the reversed request showing 'Cancelled' on the leave list. No API, stored-status or ?status= filter change.",
+      "estimated_files": 5
+    },
+    {
+      "title": "Approvals page and leave detail page render labels",
+      "rationale": "Bound that forces this second phase: the stated cap of at most 5 files per phase (HARNESS.json planner.maxFilesPerPhase = 5) — the reconciled feature touches 10 files, phase 1 already holds 5, so the remaining surfaces cannot fit one phase. Depends only on phase 1's barrel export; no new dependency edges. Files: web/src/presentation/pages/ApprovalsPage.tsx (both render sites — queue rows and decided rows — through leaveStatusLabel(displayLeaveStatus(...))), web/src/presentation/pages/ApprovalsPage.test.tsx (assert labels in queue and decided rows), web/src/presentation/pages/LeaveDetailPage.tsx (render leaveStatusLabel(request.status) — stored status only; GET /leaves/:id carries no `reversed` and stays unchanged), web/src/presentation/pages/LeaveDetailPage.test.tsx (assert e.g. 'Status: Submitted' instead of 'Status: SUBMITTED'), web/src/shared/types/index.ts (doc-comment-only refresh: the LeaveRequestListItem comment names the label step that follows displayLeaveStatus — the domain slice's fold-in note). Completes the final done-when item: all three pages render labels with their tests asserting them.",
+      "estimated_files": 5
+    }
+  ],
+  "architecture_md_update": "",
+  "architecture_md_ref": ".gestalt/6166b141-4aa0-452d-abca-ad9ab33b5260/fc4c42ab-9a02-49ad-be4c-b92cacc49b3f/architecture-update.md",
+  "architecture_md_digest": "6d12d09ae218456d",
+  "sql_schemas": null,
+  "open_questions": [
+    {
+      "question": "BVB-003 S5 — the feature title's suffix \"per-run Postgres verification\" has no counterpart in the feature description, which scopes the change to web presentation only (\"every API response, the stored status and the ?status= filter are unchanged\"); the suffix appears nowhere in the repo. The app architect flagged this rather than silently resolving it. Is a per-run Postgres verification component intended as part of this feature, or is the suffix pipeline metadata (the run's own Postgres-backed smoke verification, HARNESS.json verification.database) rather than feature scope?",
+      "impact": "Determines whether this feature's scope is web-presentation-only (as its description and all three specialist slices state) or additionally includes a database-verification component no specialist designed. If the latter, a follow-up feature spec is required; the reconciled architecture proceeds web-only and changes no API response, stored status, or ?status= filter.",
+      "candidate_options": [
+        "The suffix is pipeline metadata: the run's verification harness (HARNESS.json verification.database, SMOKE_DATABASE_URL) already exercises Postgres per run; no feature component is intended. Keep the reconciled web-only design as is.",
+        "A per-run Postgres verification step WAS intended as part of this feature. It is a separate, unspecified feature and needs its own specification before design.",
+        "The title is stale; retitle the feature to drop the suffix."
+      ]
+    }
+  ],
+  "business_rules": [],
+  "auth_contract": "",
+  "transaction_contract": "",
+  "error_response_contract": "",
+  "not_applicable": [],
+  "relied_on_rulings": []
+}

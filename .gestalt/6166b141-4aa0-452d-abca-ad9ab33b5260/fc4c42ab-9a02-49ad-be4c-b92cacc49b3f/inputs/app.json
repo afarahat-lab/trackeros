@@ -1,0 +1,73 @@
+{
+  "dependencyMap": [
+    {
+      "source": "web-presentation-pages",
+      "target": "web-leave"
+    },
+    {
+      "source": "web-leave",
+      "target": "web-shared-types"
+    },
+    {
+      "source": "web-presentation-pages",
+      "target": "web-shared-types"
+    }
+  ],
+  "modules": [
+    {
+      "name": "web-shared-types",
+      "path": "web/src/shared/types/",
+      "owns": [
+        "LeaveStatus — the canonical status enum (DRAFT | SUBMITTED | APPROVED | REJECTED | CANCELLED); UNCHANGED by this feature. It is a pure enum consumed by more than one module (web-leave, web-approvals, web-presentation-pages, web-employee), so per the shared-value-type placement rule it stays here and is NOT copied or redefined by the label mapping",
+        "LeaveRequestView / LeaveRequestListItem — read-only wire projections; unchanged (the feature alters no API response)",
+        "EmployeeRole, LeaveTypeCode, EmploymentStatus, AuthSessionStatus, EmployeeProfile, LeaveBalanceView, LoginResponse, CreateLeaveRequestInput — unchanged"
+      ]
+    },
+    {
+      "name": "web-leave",
+      "path": "web/src/modules/leave/",
+      "owns": [
+        "leave.display.ts — the ONE home for status display rules: existing displayLeaveStatus(status, reversed) plus NEW leaveStatusLabel(status), the total LeaveStatus→label mapping (DRAFT→'Draft', SUBMITTED→'Submitted', APPROVED→'Approved', REJECTED→'Rejected', CANCELLED→'Cancelled') declared beside displayLeaveStatus as the feature mandates; a Record<LeaveStatus, string> so exhaustiveness over the enum is compile-enforced",
+        "index.ts — the module's public entry point; exports leaveStatusLabel alongside displayLeaveStatus so pages import it only through this barrel",
+        "leave.display.test.ts — NEW unit test covering all five labels and the reversed case (displayLeaveStatus applied first, then labelled)",
+        "ILeaveService/LeaveService, leave.actions.ts, leave.validation.ts, balance.service.ts — UNCHANGED; this feature adds no service method"
+      ]
+    },
+    {
+      "name": "web-presentation-pages",
+      "path": "web/src/presentation/pages/",
+      "owns": [
+        "LeaveListPage.tsx — renders leaveStatusLabel(displayLeaveStatus(request.status, request.reversed)); a reversed row shows 'Cancelled'",
+        "ApprovalsPage.tsx — BOTH render sites go through the label: queue rows leaveStatusLabel(displayLeaveStatus(item.status, item.reversed)) and decided rows leaveStatusLabel(displayLeaveStatus(view.status, false))",
+        "LeaveDetailPage.tsx — renders leaveStatusLabel(request.status): the stored status only, because GET /leaves/:id carries no `reversed` and stays unchanged",
+        "LeaveListPage.test.tsx, ApprovalsPage.test.tsx, LeaveDetailPage.test.tsx — existing tests updated to assert the label each page now shows (e.g. 'Status: Submitted' instead of 'Status: SUBMITTED')",
+        "DashboardPage, LoginPage, RequestLeavePage and App router — unchanged"
+      ]
+    }
+  ],
+  "openQuestions": [],
+  "recommendedPhases": [
+    {
+      "title": "Status label mapping in web-leave + leave list renders labels",
+      "rationale": "Foundation plus its primary consumer, in dependency order. Files: web/src/modules/leave/leave.display.ts (add leaveStatusLabel beside displayLeaveStatus, a Record<LeaveStatus, string> total over the enum), web/src/modules/leave/index.ts (export it through the barrel), web/src/modules/leave/leave.display.test.ts (NEW unit test: all five labels plus the reversed case — displayLeaveStatus first, then label), web/src/presentation/pages/LeaveListPage.tsx (render leaveStatusLabel(displayLeaveStatus(status, reversed))), web/src/presentation/pages/LeaveListPage.test.tsx (assert 'Cancelled' for a reversed row, labels otherwise). This slice alone satisfies two done-when items: the mapping unit test and the reversed request showing 'Cancelled' on the leave list. No API, stored-status or ?status= filter change.",
+      "estimated_files": 5
+    },
+    {
+      "title": "Approvals page and leave detail page render labels",
+      "rationale": "Bound that forces this second phase: the stated cap of at most 5 files per phase — the feature touches 9 files (3 mapping + 6 page files), phase 1 already holds 5, so the remaining two surfaces cannot fit one phase. Depends only on phase 1's barrel export; no new dependency edges. Files: web/src/presentation/pages/ApprovalsPage.tsx (both render sites — queue rows and decided rows — go through leaveStatusLabel(displayLeaveStatus(...))), web/src/presentation/pages/ApprovalsPage.test.tsx (assert labels in queue and decided rows), web/src/presentation/pages/LeaveDetailPage.tsx (render leaveStatusLabel(request.status) — stored status only; GET /leaves/:id carries no `reversed` and stays unchanged), web/src/presentation/pages/LeaveDetailPage.test.tsx (assert e.g. 'Status: Submitted' instead of 'Status: SUBMITTED'). Completes the final done-when item: all three pages render labels with their tests asserting them.",
+      "estimated_files": 4
+    }
+  ],
+  "services": [
+    {
+      "name": "leaveStatusLabel — web-leave module-level exported pure function (NOT an ILeaveService method; no service interface is added or changed — it joins displayLeaveStatus, getAvailableLeaveActions and validateLeaveRequestInput as recorded module-level public surface, consumed only through web/src/modules/leave/index.ts)",
+      "path": "web/src/modules/leave/leave.display.ts",
+      "methods": [
+        "leaveStatusLabel(status)"
+      ]
+    }
+  ],
+  "app_notes": "APPLICATION SLICE — BVB-003 \"Human-readable labels for every leave status\" (web presentation only)\n\nModules (all pre-existing; no new module directory):\n- web-shared-types (web/src/shared/types/) — owns LeaveStatus and the other canonical enums/DTOs. UNCHANGED. Mechanical placement check: LeaveStatus is a pure enum used by >1 module, so it stays in the shared-types location the architecture declares; the label mapping consumes it and never redefines or scatters it.\n- web-leave (web/src/modules/leave/) — owns leave.display.ts, the ONE home for status display rules: existing displayLeaveStatus(status, reversed) plus NEW leaveStatusLabel(status), a Record<LeaveStatus, string> total over the enum (DRAFT→'Draft', SUBMITTED→'Submitted', APPROVED→'Approved', REJECTED→'Rejected', CANCELLED→'Cancelled'), declared beside displayLeaveStatus exactly as the feature mandates and exported through the module barrel (index.ts). Also owns the NEW leave.display.test.ts (all five labels + the reversed case: displayLeaveStatus applied first, its result labelled). ILeaveService/LeaveService, leave.actions, leave.validation, balance.service are untouched.\n- web-presentation-pages (web/src/presentation/pages/) — owns the three render surfaces and their tests: LeaveListPage (leaveStatusLabel(displayLeaveStatus(status, reversed)) — a reversed row shows 'Cancelled'), ApprovalsPage (both its queue rows and its decided rows go through the same composition), LeaveDetailPage (leaveStatusLabel(request.status) — stored status only, because GET /leaves/:id carries no `reversed` and stays unchanged). Existing page tests updated to assert the label each page now shows (e.g. 'Status: Submitted' instead of 'Status: SUBMITTED').\n\nPublic surface: ONE new module-level exported pure function, leaveStatusLabel(status), recorded as such — no service interface is added or changed. This matches the architecture's recorded pattern for web-leave, where getAvailableLeaveActions and validateLeaveRequestInput already live beside ILeaveService as module exports; inventing an interface for a methodless pure function would contradict it. The label map is behavior-bearing (the single labelling rule), not a shared value type, so the shared-types placement rule does not move it; the feature text fixes its home.\n\nDependency map (3 edges, ALL pre-existing — this feature adds zero new edges): web-presentation-pages → web-leave (pages import the label through the module barrel, the same edge displayLeaveStatus already rides), web-leave → web-shared-types (leave.display.ts imports LeaveStatus), web-presentation-pages → web-shared-types. Verified acyclic and inward-only: presentation → module → shared; no back edges. web-approvals is untouched — ApprovalsPage imports the display surface directly from web-leave, not through the approvals service.\n\nPhases (2 — forced by the stated 5-files-per-phase cap; the feature touches 9 files, so one phase cannot hold them):\n1. Label mapping in web-leave + leave list renders labels — 5 files (leave.display.ts, leave/index.ts, leave.display.test.ts, LeaveListPage.tsx, LeaveListPage.test.tsx). Delivers the mapping unit test and the reversed-row 'Cancelled' done-when in one verifiable slice.\n2. Approvals page and leave detail page render labels — 4 files (ApprovalsPage.tsx + test, LeaveDetailPage.tsx + test). Bound forcing it: the 5-file cap. Depends only on phase 1's barrel export.\n\nContracts: authContract and errorResponseContract are intentionally EMPTY — no API endpoint, no role gate, and no request-handling surface is added or changed (the pages keep their existing RequireAuth/RequireApprover wrapping and role='alert' error rendering, surfacing backend messages verbatim). This follows the architecture's own precedent for web presentation features (\"Dashboard leave balances — contract intentionally empty\"). No persistence: no table, column, migration or repository changes; API responses, the stored status and the ?status= filter are unchanged by construction.\n\nOpen questions: none. All five labels are given verbatim, the composition rule (displayLeaveStatus first, then label) is specified, the detail page's stored-status labelling is specified, and totality over LeaveStatus is compile-enforced by the Record type — no derived value with an unspecified sibling rule (no BR-001 exposure).\n\nFlagged concern, not silently resolved: the feature title's suffix \"per-run Postgres verification\" has no counterpart in the feature description, which explicitly scopes the change to web presentation only. No database or verification component is designed; if a Postgres verification step was intended, it is a separate feature and should be specified as one.",
+  "auth_contract": "",
+  "error_response_contract": ""
+}
