@@ -1,0 +1,88 @@
+{
+  "domainEntities": [
+    {
+      "name": "LeaveStatusLabel",
+      "attributes": [
+        "status: LeaveStatus \u2014 the keyed enum value; the mapping's domain is exactly the five LeaveStatus values (DRAFT, SUBMITTED, APPROVED, REJECTED, CANCELLED)",
+        "label: string \u2014 the exact human-readable text rendered for that status",
+        "mapping: Record<LeaveStatus, string> \u2014 the total, exhaustive TypeScript form; the compiler rejects any future LeaveStatus value added without a label",
+        "canonicalExportName: 'leaveStatusLabel' \u2014 the single exported identifier, defined in web/src/modules/leave/leave.display.ts beside displayLeaveStatus and re-exported from web/src/modules/leave/index.ts (the module's public entry point)"
+      ],
+      "purpose": "The single canonical human-readable label for every LeaveStatus value rendered in the web app: one label per status, defined once, exported through the web leave module's index; no page spells a label itself. A static catalog in the same sense as LeaveType \u2014 pure presentation data, never persisted, never sent to or from the API, never a filter value. (Reconciliation: the canonical export IS the Record \u2014 the app slice's `leaveStatusLabel(status)` call notation is corrected to bracket indexing `leaveStatusLabel[status]`, because the domain's binding rule makes totality compiler-enforced via the Record type.)"
+    },
+    {
+      "name": "DisplayedLeaveStatus",
+      "attributes": [
+        "storedStatus: LeaveStatus \u2014 the status as stored and as carried on the wire (LeaveRequestView.status / LeaveRequestListItem.status); never mutated by rendering",
+        "reversed: boolean \u2014 whether a GP-008 reversal row references this request; false by construction on every surface that carries no reversal information (LeaveDetailPage via GET /leaves/:id, the approvals decided row)",
+        "displayedStatus: LeaveStatus \u2014 displayLeaveStatus(storedStatus, reversed); CANCELLED when reversed, otherwise storedStatus",
+        "label: string \u2014 leaveStatusLabel[displayedStatus]; the exact text the page renders"
+      ],
+      "purpose": "The render-time value a page actually shows for a leave request's status: the existing display projection (displayLeaveStatus) applied first, then the canonical label (leaveStatusLabel) applied to its result \u2014 leaveStatusLabel[displayLeaveStatus(status, reversed)]. Makes the composition order a named domain concept \u2014 the label is applied to the displayed status, never the stored one \u2014 so a reversed request renders \"Cancelled\". A conceptual value object the three pages produce by composing the two module exports; no new named TypeScript type is required. Derived at render time; no state, no persistence."
+    }
+  ],
+  "modules": [
+    {
+      "name": "web-shared-types",
+      "path": "web/src/shared/types/",
+      "owns": [
+        "LeaveStatus enum (DRAFT | SUBMITTED | APPROVED | REJECTED | CANCELLED) \u2014 canonical, UNCHANGED; the shared home for the enum that web-leave, web-approvals and web-presentation-pages all import",
+        "LeaveRequestView / LeaveRequestListItem \u2014 unchanged; `status` stays the STORED enum (GP-008) and `reversed` stays render-time projection data that is never written back",
+        "Explicitly NOT owned here: the human-readable label mapping. A label is a display rule (behaviour), not a shared value type, and the feature mandates its home beside displayLeaveStatus in web-leave \u2014 placing it here would scatter a presentation rule into the shared layer"
+      ]
+    },
+    {
+      "name": "web-leave",
+      "path": "web/src/modules/leave/",
+      "owns": [
+        "leave.display.ts \u2014 the ONE home for the status display rules: existing displayLeaveStatus(status, reversed) unchanged, plus the NEW leaveStatusLabel \u2014 a total Record<LeaveStatus, string>: DRAFT\u2192'Draft', SUBMITTED\u2192'Submitted', APPROVED\u2192'Approved', REJECTED\u2192'Rejected', CANCELLED\u2192'Cancelled' (canonical shape per reconciliation: the export IS the Record, consumed by bracket indexing)",
+        "index.ts \u2014 re-exports leaveStatusLabel beside displayLeaveStatus; the module index is the only import path pages may use",
+        "leave.display.test.ts (NEW, Vitest) \u2014 unit test covering all five LeaveStatus values plus the reversed composition: leaveStatusLabel[displayLeaveStatus(APPROVED, true)] === 'Cancelled'",
+        "leave.actions.ts, leave.validation.ts, ILeaveService/LeaveService, IBalanceService/BalanceService \u2014 UNCHANGED; this feature adds no service method, no API call and no transport change"
+      ]
+    },
+    {
+      "name": "web-presentation-pages",
+      "path": "web/src/presentation/pages/",
+      "owns": [
+        "LeaveListPage.tsx + LeaveListPage.test.tsx \u2014 renders leaveStatusLabel[displayLeaveStatus(request.status, request.reversed)]; a reversed row now shows 'Cancelled' (test updated from asserting the raw enum to asserting the label)",
+        "ApprovalsPage.tsx + ApprovalsPage.test.tsx \u2014 queue rows label leaveStatusLabel[displayLeaveStatus(item.status, item.reversed)]; decided rows label leaveStatusLabel[displayLeaveStatus(view.status, false)]; tests updated to assert the labels",
+        "LeaveDetailPage.tsx + LeaveDetailPage.test.tsx \u2014 labels the STORED status via leaveStatusLabel[request.status]; GET /leaves/:id carries no `reversed` and stays unchanged, so no reversal projection is applied here",
+        "Binding page rule: no page spells a label literal \u2014 every status render goes through the web-leave export. All other pages (Login, Dashboard, RequestLeave) and the guards/components modules are untouched"
+      ]
+    }
+  ],
+  "dependencyMap": [
+    {
+      "from": "web-presentation-pages",
+      "to": "web-leave"
+    },
+    {
+      "from": "web-leave",
+      "to": "web-shared-types"
+    }
+  ],
+  "recommendedPhases": [
+    {
+      "title": "Leave-status label mapping in web-leave + LeaveListPage renders it",
+      "rationale": "Land the single home first, then its first consumer. (1) web/src/modules/leave/leave.display.ts \u2014 add `leaveStatusLabel`, a total Record<LeaveStatus, string> (DRAFT\u2192'Draft', SUBMITTED\u2192'Submitted', APPROVED\u2192'Approved', REJECTED\u2192'Rejected', CANCELLED\u2192'Cancelled'), beside the unchanged `displayLeaveStatus`; (2) web/src/modules/leave/index.ts \u2014 re-export it; (3) web/src/modules/leave/leave.display.test.ts (NEW, Vitest) \u2014 all five values plus the reversed composition, leaveStatusLabel[displayLeaveStatus(APPROVED, true)] === 'Cancelled'; (4) LeaveListPage.tsx \u2014 render leaveStatusLabel[displayLeaveStatus(status, reversed)]; (5) LeaveListPage.test.tsx \u2014 updated to assert 'Cancelled' for a reversed row and labels elsewhere. This phase alone satisfies two of the three done-criteria (reversed row shows 'Cancelled' on the list; mapping unit-tested). Bound: the stated at-most-5-files-per-phase cap (HARNESS planner.maxFilesPerPhase) \u2014 the feature touches 9 files, so no single phase can hold them.",
+      "estimatedFiles": 5
+    },
+    {
+      "title": "ApprovalsPage and LeaveDetailPage render the label",
+      "rationale": "Consumes the phase-1 export; depends on it, so it must follow. (1) ApprovalsPage.tsx \u2014 queue rows render leaveStatusLabel[displayLeaveStatus(item.status, item.reversed)], decided rows leaveStatusLabel[displayLeaveStatus(view.status, false)]; (2) ApprovalsPage.test.tsx \u2014 queue and decided rows assert labels; (3) LeaveDetailPage.tsx \u2014 renders leaveStatusLabel[request.status] on the STORED status (GET /leaves/:id carries no `reversed` and is unchanged); (4) LeaveDetailPage.test.tsx \u2014 asserts the label. Bound forcing this second phase: the stated at-most-5-files-per-phase cap (9 files total > 5); no other bound applies \u2014 the files are small, so the code backend's context window forces nothing here.",
+      "estimatedFiles": 4
+    }
+  ],
+  "architectureMdUpdate": "",
+  "architectureMdRef": ".gestalt/f8856db8-7517-442f-a0fd-3f1a8fbcefb8/15f3262e-6e9c-4784-b3b1-b5f605e3a916/architecture-update.md",
+  "architectureMdDigest": "982692b41309e7e6",
+  "sqlSchemas": null,
+  "openQuestions": [],
+  "businessRules": [],
+  "authContract": "",
+  "transactionContract": "",
+  "errorResponseContract": "",
+  "notApplicable": [],
+  "reliedOnRulings": []
+}
