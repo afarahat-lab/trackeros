@@ -1,0 +1,50 @@
+{
+  "businessRules": [
+    {
+      "rule": "The human-readable label of a LeaveStatus is defined in exactly ONE place: the web leave module (web/src/modules/leave/), beside displayLeaveStatus in that module's display surface, exported through the module's index. Every surface that renders a leave status — LeaveListPage, ApprovalsPage (queue rows and decided rows), LeaveDetailPage, and any future one — renders through this mapping and spells no label text itself; no page, component, service or test fixture may carry a second copy of any label string.",
+      "scope": "broad",
+      "applies_to": "LeaveStatusLabel mapping and every web surface that renders a LeaveStatus (web-leave module consumers: LeaveListPage, ApprovalsPage, LeaveDetailPage, and any future one)"
+    },
+    {
+      "rule": "The label mapping is TOTAL over LeaveStatus with exactly one fixed label per value: DRAFT -> 'Draft', SUBMITTED -> 'Submitted', APPROVED -> 'Approved', REJECTED -> 'Rejected', CANCELLED -> 'Cancelled'. No value falls through to the raw enum, an empty string, or a default; the labels are exact literals (English, title case) and are never derived from the enum name at runtime. Adding a sixth LeaveStatus value without a mapping entry is a compile-time exhaustiveness failure, never a silent raw-enum render.",
+      "scope": "broad",
+      "applies_to": "LeaveStatusLabel / LeaveStatus rendering everywhere in the web app"
+    },
+    {
+      "rule": "Composition order — the label is always applied to the OUTPUT of the existing display rule: displayLeaveStatus(status, reversed) is applied FIRST and its result is what gets labelled. On every reversal-aware surface a reversed request therefore renders 'Cancelled'. No surface that has reversal information may label the stored status instead, and no surface may infer reversal by any other means (GP-008 wire honesty: never from matching dates or employeeId).",
+      "scope": "broad",
+      "applies_to": "Rendering a leave status on any surface that carries reversal information — LeaveListPage rows (LeaveRequestListItem.reversed) and ApprovalsPage queue rows (ApprovalsQueueItem.reversed)"
+    },
+    {
+      "rule": "On surfaces whose wire shape carries NO reversal flag, the displayed status IS the stored status and the label is applied to it as-is: LeaveDetailPage labels LeaveRequestView.status (GET /leaves/:id carries no `reversed` and stays unchanged), and the ApprovalsPage decided rows label the decision response's status. A reversed request's original APPROVED row therefore shows 'Approved' on the detail page — correct, not a bug. These surfaces must not fabricate a `reversed` value or reach for reversal data they do not carry.",
+      "scope": "broad",
+      "applies_to": "LeaveDetailPage and the ApprovalsPage decided rows — every status-rendering surface backed by LeaveRequestView, which carries no reversed field"
+    },
+    {
+      "rule": "Labels are render-time presentation only: a label is never sent to the API, never persisted, never written back into LeaveRequestView.status or LeaveRequestListItem.status, and never used as a filter value. The `?status=` filter continues to compare the STORED enum values, and every API response continues to carry the raw enum. The label layer introduces no state, no transition, no wire field, and no audit record (GP-002 not engaged — rendering changes nothing).",
+      "scope": "broad",
+      "applies_to": "LeaveStatusLabel and the leave status filter (?status=) / stored LeaveRequest.status"
+    }
+  ],
+  "domainEntities": [
+    {
+      "name": "LeaveStatusLabel",
+      "attributes": [
+        "mapping: Readonly<Record<LeaveStatus, string>> — total over LeaveStatus, exactly one entry per value, no default branch",
+        "DRAFT -> 'Draft'",
+        "SUBMITTED -> 'Submitted'",
+        "APPROVED -> 'Approved'",
+        "REJECTED -> 'Rejected'",
+        "CANCELLED -> 'Cancelled'",
+        "input status: LeaveStatus — the DISPLAYED status (the output of displayLeaveStatus), never the raw stored status on a reversal-aware surface",
+        "output label: string — the exact text rendered; never sent to the API, never persisted"
+      ],
+      "purpose": "The single canonical mapping from a LeaveStatus value to the human-readable label the web app renders for it — the domain artifact of BVB-003 S5. It lives in exactly one place in the web leave module (web/src/modules/leave/), beside displayLeaveStatus in that module's display surface, and is exported through the module's index; every surface that renders a leave status renders it through this mapping and spells no label text itself. Pure, total and render-time only: no I/O, no persistence, no wire presence, and no lifecycle states.",
+      "lifecycle_states": []
+    }
+  ],
+  "openQuestions": [],
+  "domain_notes": "DOMAIN SLICE — BVB-003 S5, human-readable leave status labels (web presentation only)\n\nNew entity (1): **LeaveStatusLabel** — a pure, total value-object mapping `Readonly<Record<LeaveStatus, string>>`: DRAFT→'Draft', SUBMITTED→'Submitted', APPROVED→'Approved', REJECTED→'Rejected', CANCELLED→'Cancelled'. One home in the web leave module beside `displayLeaveStatus`, exported through the module index. No I/O, no persistence, no wire presence.\n\nLifecycle states: **NONE introduced and NONE changed.** LeaveRequest stays DRAFT | SUBMITTED | APPROVED | REJECTED | CANCELLED with GP-008 semantics untouched; LeaveRequestView / LeaveRequestListItem / ApprovalsQueueItem remain read-only projections with their displayed-only lifecycle; LeaveStatusLabel is a stateless total mapping. The chief can fold \"no lifecycle states\" into architectureMdUpdate as-is.\n\nDomain model (three layers, only the third is new):\n1. STORED status — `LeaveRequestView.status` / `LeaveRequestListItem.status`, the raw enum; what the API returns and what `?status=` filters on (GP-008).\n2. DISPLAYED status — existing `displayLeaveStatus(status, reversed)` → `LeaveStatus`; reversal-aware where `reversed` is carried.\n3. LABEL — new; the human-readable text of the displayed status, render-time only.\n\nBinding rules saved (all scope \"broad\"): single home for the mapping, no page spells a label; exact literals, total over the enum, no default/fallthrough (a sixth LeaveStatus value without a label is a compile-time exhaustiveness failure, never a silent raw-enum render); composition order — `displayLeaveStatus` is applied FIRST and its result is labelled, so a reversed list/queue row renders 'Cancelled'; surfaces with no reversal flag (LeaveDetailPage via unchanged `GET /leaves/:id`, ApprovalsPage decided rows) label the stored status as-is and must not fabricate or infer reversal (GP-008 wire honesty); labels never cross the wire, never persist, and never feed the `?status=` filter.\n\nConsistency with docs/ARCHITECTURE.md: this EXTENDS the established \"ONE home for the rule\" pattern (`displayLeaveStatus`'s own docstring) with a second one-home rule beside it; no new dependency edge is needed (`web-presentation-pages -> web-leave` already exists); no API, persistence, filter, or lifecycle change. No open questions — every boundary (exact labels, composition order, surfaces, filter semantics) is decided by the feature spec.\n\nGP accounting: GP-001/002/003/004/005/006/007 not engaged (no DB access, no state change, no new input, no sensitive data, no endpoint, pure total function, no identifiers). GP-008 is respected and load-bearing: the label layer depends on the stored-vs-displayed distinction and must never blur it.\n\nChief fold-in notes: (a) the doc comment on `LeaveRequestListItem` in `web/src/shared/types/index.ts`, which today says the render-time projection is `displayLeaveStatus` alone, should be refreshed to name the label step; (b) the web-leave module boundary gains the label export beside `displayLeaveStatus`; (c) the required unit test (all five values plus the reversed case) is well-defined precisely because the mapping is total (BR-2). The single home is also the natural future i18n seam, noted for completeness, not as an open question.",
+  "not_applicable_reason": null,
+  "not_applicable_evidence": null
+}
