@@ -24,4 +24,17 @@ describe('leaveStatusLabel', () => {
       leaveStatusLabel[displayLeaveStatus(LeaveStatus.APPROVED, false)],
     ).toBe('Approved');
   });
+
+  /**
+   * The module index is the ONLY import path pages may use (the module
+   * boundary rule), so the re-export beside `displayLeaveStatus` is part of
+   * the contract, not a convenience: a page consuming the label through it
+   * must see the same mapping this file tests.
+   */
+  it('is re-exported from the module index beside displayLeaveStatus', async () => {
+    const { displayLeaveStatus: fromIndex, leaveStatusLabel: labelsFromIndex } =
+      await import('./index');
+    expect(labelsFromIndex).toBe(leaveStatusLabel);
+    expect(fromIndex).toBe(displayLeaveStatus);
+  });
 });
