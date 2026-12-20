@@ -1,0 +1,138 @@
+{
+  "successCriteria": [
+    {
+      "description": "The smoke probe's stage-7b list check asserts the documented one-row-per-request contract instead of demanding a reversal row: after submit → approve → cancel all return 200, GET /leaves returns exactly one row for the original request id, that row carries `reversed === true` and its STORED status (APPROVED) on the wire, and no row in the list carries a non-null `reversesRequestId` referencing the original. The corrected assertion is load-bearing, not vacuous: it fails if the list regresses to including reversal rows, or if the original's stored status is rewritten to CANCELLED.",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "`npm run smoke` completes end to end in postgres mode (SMOKE_DATABASE_URL set) — migrate, boot, probe — with stage 7b's GP-008 assertions retained and passing: cancel returns 200 with a NEW CANCELLED reversal whose `reversesRequestId` equals the original id and whose id differs from it; the original stays APPROVED with approverId/decidedAt byte-identical; GET /leaves/:id on the reversal row returns CANCELLED with the reference intact; a second cancel returns 409; usedDays is released exactly once (by the original's requestedDays) with pendingDays untouched.",
+      "testable": true,
+      "layer": "integration"
+    },
+    {
+      "description": "The backend still satisfies the documented model with no behavioral change: the existing Jest suites pass unmodified — in particular tests/unit/modules/leave/leave.service.test.ts 'returns one row per request with the reversal projection on the original' (list ids === ['lr-1'] with the reversal row excluded) and the cancel-path tests (reversal insert with reversesRequestId, 409 double-cancel, exactly-once balance release). The phase must not \"fix\" the probe by changing the backend to emit the reversal row in the list.",
+      "testable": true,
+      "layer": "unit"
+    }
+  ],
+  "constraints": [
+    "The documented domain model governs and the probe is the corrected side: GET /leaves stays ONE row per request with reversal rows excluded and the `reversed`/`reversedAt` projection carried on the original (binding owner ruling 2026-11-25, docs/ARCHITECTURE.md 'Owner rulings — 2026-11-25'). The backend must NOT be changed to append the reversal row to the list, and the probe must not be weakened into asserting nothing — the corrected assertion must still positively pin the projection and the exclusion.",
+    "GP-008 wire honesty: `status` stays the STORED enum on the wire everywhere (list rows, single read, cancel response). Nothing server-side or probe-side may rewrite a reversed original's status to CANCELLED — the CANCELLED rendering is exclusively the client-side composition displayLeaveStatus(status, reversed) in web/src/modules/leave/leave.display.ts.",
+    "The probe correction may only change assertions that contradict the documented model (the stage-7b list-membership check). Every stage-7b assertion that pins GP-008 must be retained: reversal creation with the `reversesRequestId` reference, original-row immutability (approverId/decidedAt unchanged), 409 double-cancel guard, exactly-once balance release, and the reversal row's independent readability by id.",
+    "Scope guard: no changes under web/src/ (the Phase 1/2 label-mapping files, pages and Vitest suites are not implicated); no schema or migration change (`reverses_request_id`, its UNIQUE index and the query indexes already exist per migrations/20260914000000_add_reverses_request_id_to_leave_requests.js); no new endpoint, query parameter, or role.",
+    "If any backend touch proves necessary, transaction boundaries follow AGENTS.md Architecture rule 5: the service owns the unit of work via the injected IUnitOfWork.withTransaction; participating repository/service methods take the client as an optional LAST parameter and fall back to the shared pool when omitted; withTransaction never appears on a repository; read paths (list, getById) open no transaction and forward no client.",
+    "Probe hygiene: no hardcoded credentials (the SMOKE_PASSWORD env pattern with bcrypt hashSync stays); the corrected list assertion reads the HTTP response body — the wire contract under test — not a direct database read; the smoke script's stage structure, per-run schema/drop mechanics and pass/fail reporting stay intact."
+  ],
+  "outOfScope": [
+    "Any change under web/src/ — the Phase 1/2 label-mapping files (leave.display.ts, module index), the pages (LeaveListPage/ApprovalsPage/LeaveDetailPage) and their Vitest suites are not implicated; the frontend already consumes the documented projection.",
+    "Schema or migration changes — `reverses_request_id`, its UNIQUE index and the query indexes already exist (migrations/20260914000000_add_reverses_request_id_to_leave_requests.js); no DDL is needed to satisfy the documented model.",
+    "Changing the GP-008 reversal representation itself: no collapse to in-place cancellation of APPROVED requests, no separate reversal table, no new LeaveStatus value, no change to the cancel authorization or timing guards.",
+    "New list capabilities beyond the documented contract — a reversal-including list mode, new query parameters/filters, pagination or ordering changes. The list read's shape (filters, ORDER BY start_date DESC, limit/offset) stays as implemented.",
+    "The other DECIDED-AS-A-CHANGE owner rulings of 2026-11-25 (demo-password env guard, approvals display names, readiness request-logging, PORT warning + app.log.info startup line, the single reversal-excluding aggregation function for leave days) — each is its own feature, not this phase."
+  ],
+  "ambiguities": [
+    {
+      "description": "The maintained architecture doc contradicts itself on list membership, and this phase's branch decision depends on which governs. docs/ARCHITECTURE.md 'GP-008 reversal — lifecycle immutability — Repository interfaces and concrete implementations' (~line 587) still says findByQuery \"returns both the original APPROVED row and its CANCELLED reversal row, each carrying reverses_request_id\" — while the Owner ruling of 2026-11-25 (~line 440) decided, as a binding change: \"GET /leaves returns ONE row per request. Reversal rows are excluded, and the original shows that it was reversed.\" The code (findByQuery's `lr.reverses_request_id IS NULL` exclusion + `reversed`/`reversedAt` self-join projection), the unit tests (leave.service.test.ts 'returns one row per request with the reversal projection on the original') and the reconciled.json (`reversed` = render-time projection data on LeaveRequestListItem) all implement the ruling; only the stale repository-section sentence says otherwise. Diagnosis: the probe's stage-7b list expectation (a reversal row in GET /leaves keyed by reversesRequestId) contradicts the binding ruling, so the probe is the side to correct.",
+      "options": [
+        "The binding owner ruling governs (recommended): correct the probe's stage-7b list assertion to the one-row-per-request contract (original present with reversed === true and stored APPROVED; no reversal row in the list), and update the stale GP-008 repository-section sentence through the architecture-update mechanism so the maintained doc matches the ruling, code and tests",
+        "The GP-008 repository-section sentence governs: change findByQuery to return both the original and its reversal row (each carrying reverses_request_id), keep the probe as written, and update the unit test + reconciled.json — this contradicts the binding 2026-11-25 ruling and would double-render a cancelled leave in the web list"
+      ],
+      "impactIfWrong": "high"
+    },
+    {
+      "description": "Whether the corrected probe may assert `reversedAt` is non-null on the reversed original. The model contract (src/modules/leave/leave.model.ts docstring) permits `reversedAt` to be null even when `reversed` is true, but the current cancel path always stamps the reversal row's cancelledAt, so it is non-null in practice.",
+      "options": [
+        "Assert only `reversed === true` (contract-minimal, recommended) — the probe pins what the documented model guarantees and stays robust to the null-permitted case",
+        "Also assert `reversedAt` is a non-null ISO string — tighter, but couples the probe to the current always-stamp implementation rather than the documented contract"
+      ],
+      "impactIfWrong": "low"
+    }
+  ],
+  "entityInvariants": [
+    {
+      "entity": "LeaveRequest (the original APPROVED row)",
+      "mustExistOrExtend": true,
+      "invariant": "Once a request reaches APPROVED it is terminal and immutable (GP-008): status, approverId, approvalComment and decidedAt are never written again. Cancelling an APPROVED request never mutates the original row — it stays readable and byte-identical after the cancellation, including through the list read."
+    },
+    {
+      "entity": "LeaveRequestReversal (domain ROLE of LeaveRequest, same leave_requests table)",
+      "mustExistOrExtend": true,
+      "invariant": "Born CANCELLED and terminal/inert: no further transition, reserves nothing, never itself reversed. `reversesRequestId` is set at INSERT time only, equals the id of the original APPROVED request, and is unique (at most one reversal per original — DB backstop plus the in-transaction findByReversesRequestId guard). It copies the original's requestedDays verbatim (never re-derived, never zeroed) and inherits the original's employeeId so role-scoped visibility applies to it unchanged."
+    },
+    {
+      "entity": "LeaveRequestListItem (read projection of the list read; never persisted)",
+      "mustExistOrExtend": true,
+      "invariant": "One row per request: reversal rows are excluded from the list read and their existence is projected onto the original as `reversed` (boolean) / `reversedAt` (ISO string or null) — derived at read time, never written back, never persisted. `status` on a list row is the STORED enum (a reversed original still reads APPROVED); `reversesRequestId` is null on every list row because reversal rows are excluded."
+    },
+    {
+      "entity": "LeaveBalance",
+      "mustExistOrExtend": true,
+      "invariant": "Cancelling an APPROVED request releases exactly the original's requestedDays from usedDays exactly once — the copied value on the reversal row, no pro-rating — inside the same unit of work as the reversal insert; pendingDays is untouched by the APPROVED-cancel path (approval already converted pending to used). A second cancel must not release again (409 guard + UNIQUE reverses_request_id)."
+    }
+  ],
+  "interfaceConstraints": [
+    {
+      "operation": "List leave requests (GET /leaves)",
+      "authRule": "Authenticated JWT required (401 without a valid token); role-scoped visibility enforced in the service: EMPLOYEE sees self, MANAGER sees self + direct reports, ADMIN sees all (GP-005 — never inline in the route handler).",
+      "idempotent": true,
+      "errorSemantics": "400 ValidationError for malformed query params (dates/ints/status/leaveTypeCode), 401 UnauthorizedError, 500 otherwise; read path opens no transaction."
+    },
+    {
+      "operation": "Cancel a leave request (POST /leaves/:id/cancel)",
+      "authRule": "The owner may cancel their own DRAFT or SUBMITTED request; only the direct manager or an ADMIN may cancel an APPROVED request; 403 otherwise. Cancellation is blocked once startDate <= today (UTC day comparison).",
+      "idempotent": false,
+      "errorSemantics": "409 ConflictError on a second cancel of an already-reversed original (in-transaction findByReversesRequestId + UNIQUE reverses_request_id backstop) or once the leave has begun; 404 for a nonexistent/invisible id; 401 unauthenticated. Cancelling an APPROVED request performs reversal insert + balance release + CANCEL audit (entityId = ORIGINAL id) + notification in ONE unit of work owned by the service."
+    },
+    {
+      "operation": "Read one leave request (GET /leaves/:id)",
+      "authRule": "Authenticated JWT required; same role-scoped visibility as the list (a caller who may not see the request gets the same 404 as a nonexistent id).",
+      "idempotent": true,
+      "errorSemantics": "404 NotFoundError for invisible or nonexistent ids (indistinguishable); 401 unauthenticated. Read path opens no transaction."
+    }
+  ],
+  "consistencyRequirements": [
+    {
+      "requirement": "The corrected probe's list assertion must encode the SAME contract the unit suite pins — one row per request, the reversal row excluded, the original carrying the `reversed`/`reversedAt` projection — matching the behavior pinned by 'returns one row per request with the reversal projection on the original' (assertion `rows.map((row) => row.id)).toEqual(['lr-1'])`) in tests/unit/modules/leave/leave.service.test.ts. Two harnesses, one contract; the probe must not assert a third behavior.",
+      "referencePath": "tests/unit/modules/leave/leave.service.test.ts"
+    },
+    {
+      "requirement": "The corrected probe must assert the wire shape the backend actually emits — the LeaveRequestListItem contract declared in src/modules/leave/leave.model.ts (`reversed` boolean, `reversedAt` string|null, `reversesRequestId` null on list rows, stored `status`) as produced by findByQuery's exclusion + self-join projection in src/modules/leave/leave.repository.ts. Do not invent a different reference field name in the probe (the current failure is the probe reading `reversesRequestId` off list rows where the model deliberately projects `reversed` instead).",
+      "referencePath": "src/modules/leave/leave.model.ts"
+    },
+    {
+      "requirement": "The retained stage-7b probe assertions must stay aligned with the binding decisions in docs/ARCHITECTURE.md: GP-008 business rules 1–10 ('GP-008 reversal — lifecycle immutability' — new CANCELLED row referencing the original, original byte-identical, exactly-once release, one CANCEL audit, 409 double-cancel, wire honesty via `reversesRequestId`) and the owner ruling 'GET /leaves returns ONE row per request. Reversal rows are excluded, and the original shows that it was reversed' (Owner rulings — 2026-11-25, marked binding).",
+      "referencePath": "docs/ARCHITECTURE.md"
+    }
+  ],
+  "integrationPoints": [
+    {
+      "target": "scripts/smoke.js — stage 7b (GP-008 reversal stage)",
+      "why": "The smoke harness whose list assertion is corrected; it runs as the final gate of HARNESS.json verification.command (`npm run smoke`), with persistence stages active only in postgres mode via SMOKE_DATABASE_URL. The phase's done-ness is mechanically gated on this script exiting 0."
+    },
+    {
+      "target": "tests/unit/modules/leave/leave.service.test.ts and tests/unit/modules/leave/leave.routes.test.ts (Jest)",
+      "why": "The suites that pin the backend model (one-row-per-request list, cancel reversal semantics, role scoping) and must stay green unmodified — they are the guard against the wrong fix of changing the backend to match the probe's expectation."
+    },
+    {
+      "target": "web/src/shared/types/index.ts — LeaveRequestListItem (`reversed` / `reversedAt`)",
+      "why": "The frontend consumer of the wire projection the corrected probe asserts; read-only cross-check that the probe asserts the same fields the web renders (displayLeaveStatus(status, reversed)). No edits allowed under web/src in this phase."
+    }
+  ],
+  "scope": {
+    "affectedDomains": [
+      "leave (backend module: service/repository/model — invariants pinned, no behavioral change expected)",
+      "smoke verification harness (scripts/smoke.js stage 7b — the corrected side)",
+      "docs/ARCHITECTURE.md consistency (stale GP-008 repository-section sentence flagged)"
+    ],
+    "affectedLayers": [
+      "test-harness (smoke probe)",
+      "http-api (wire contract pinned: list/cancel/single-read)",
+      "data-access (repository list read — read-only cross-check)",
+      "service (transaction + GP-008 invariants pinned)",
+      "documentation"
+    ],
+    "isBreakingChange": false,
+    "estimatedComplexity": "small"
+  }
+}
