@@ -428,7 +428,14 @@ console.log(`\n  smoke mode: ${MODE}${PG ? '' : '  (persistence NOT covered — 
           );
         }
 
-        // A second row exists in the owner's list whose reversesRequestId is the original.
+        // ONE ROW PER REQUEST (leave.repository.ts `findByQuery`, since 2026-11-30): the list
+        // filters the reversal row OUT and projects it onto the original as
+        // `reversed`/`reversedAt`. So the owner's list shows the original exactly once, still
+        // APPROVED (the stored status), marked reversed at the reversal's cancelledAt — and
+        // no separate reversal row. The reversal itself is checked by id just below.
+        // (Until per-run Postgres verification, this stage never ran: sqlite mode skips
+        // every persistence stage, so a check written against the old list shape went stale
+        // unseen. Owner ruling 2026-12-20: the smoke follows the list.)
         const listAfter = await app.inject({
           method: 'GET', url: '/leaves',
           headers: { authorization: `Bearer ${loginToken}` },
@@ -437,14 +444,37 @@ console.log(`\n  smoke mode: ${MODE}${PG ? '' : '  (persistence NOT covered — 
           throw new Error(`GET /leaves after cancel returned ${listAfter.statusCode}`);
         }
         const listAfterBody = JSON.parse(listAfter.payload);
-        const reversalRow = listAfterBody.find((l) => l.reversesRequestId === seededRequestId);
-        if (!reversalRow) {
+        const originalRows = listAfterBody.filter((l) => l.id === seededRequestId);
+        if (originalRows.length !== 1) {
           throw new Error(
-            `GET /leaves did not include a reversal row referencing ${seededRequestId}`
+            `GET /leaves must list the reversed request exactly once, found ${originalRows.length}`
           );
         }
-        if (reversalRow.status !== LeaveStatus.CANCELLED) {
-          throw new Error(`the reversal row must read CANCELLED, got ${reversalRow.status}`);
+        const listedOriginal = originalRows[0];
+        if (listedOriginal.status !== LeaveStatus.APPROVED) {
+          throw new Error(
+            `the listed original must keep its stored APPROVED status, got ${listedOriginal.status}`
+          );
+        }
+        if (listedOriginal.reversed !== true) {
+          throw new Error(
+            `the listed original must be marked reversed after cancellation: ${JSON.stringify(listedOriginal)}`
+          );
+        }
+        if (reversal.cancelledAt == null) {
+          throw new Error(`the cancel response's reversal row has no cancelledAt: ${String(cancelled.payload)}`);
+        }
+        const expectedReversedAt = new Date(reversal.cancelledAt).toISOString();
+        if (listedOriginal.reversedAt !== expectedReversedAt) {
+          throw new Error(
+            `the listed original's reversedAt must be the reversal's cancelledAt: ` +
+            `got ${JSON.stringify(listedOriginal.reversedAt)}, expected ${expectedReversedAt}`
+          );
+        }
+        if (listAfterBody.some((l) => l.reversesRequestId === seededRequestId)) {
+          throw new Error(
+            'GET /leaves listed the reversal row itself — the list is one row per request'
+          );
         }
 
         // The reversal row is independently readable by id, and reads CANCELLED with its
