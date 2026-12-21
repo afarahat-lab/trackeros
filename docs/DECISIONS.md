@@ -52,6 +52,41 @@ Architecture: Modular monolith (corporate-ops-web-mobile template, tier 1)
 > what the template wants to change, and the revert did not touch the template.
 ---
 
+## ADR-006 — Leave status labels are a web-client, render-time concern
+
+Date: 2026-12-04
+Status: Accepted (feature `c840b464`)
+
+Decision: Every leave status a user sees in the web client is rendered from ONE total label map —
+`leaveStatusLabel` in `web/src/modules/leave/leave.display.ts` (`Record<LeaveStatus, string>`:
+DRAFT→Draft, SUBMITTED→Submitted, APPROVED→Approved, REJECTED→Rejected, CANCELLED→Cancelled) —
+and never as raw enum text. The map is reachable only through the leave module's public entry
+(`web/src/modules/leave/index.ts`); no page defines, inlines, or re-spells a label.
+
+Description: Three surfaces render a status — the employee's leave list, the manager's approvals
+queue, and the leave detail page. The leave list was converted first; this decision is recorded
+once the last two joined it, so the rule now holds everywhere a status is rendered. Where a row
+carries the read-only `reversed` projection flag, the page composes `displayLeaveStatus(status,
+reversed)` FIRST and passes its result to `leaveStatusLabel` (a reversed queue row renders
+"Cancelled"); where no reversal input exists — the detail page's `LeaveRequestView`, or a decided
+approvals row's view — the page labels the stored status directly and never fabricates a reversal
+input to feed the projection.
+
+Consequences:
+
+- Labels never reach the wire and are never stored. The API keeps returning the raw enum, the
+  `?status=` filter keeps matching it, and no backend file, route, or response shape changes —
+  the whole change is web-only, so a label correction is a one-file change that propagates to
+  every page.
+- The map is deliberately total: a value added to `LeaveStatus` without a label here is a compile
+  error, not a silent blank in the UI.
+- Composition happens at the call site, never inside `leaveStatusLabel`: the accessor labels the
+  status it is GIVEN and stays pure, total, and fallback-free.
+- Numbered 006 to continue past ADR-002..005, which remain reserved for feature `93f4284a`'s
+  phases should that feature return (see the restoration note above).
+
+---
+
 # Operator clarification decisions
 
 Answers an operator gave to a clarification the platform raised, recorded so the same question is

@@ -16,13 +16,23 @@ Represents a leave record managed by the `leave` module, including leave request
 
 ### LeaveStatus
 
-| Value | Description |
-|-------|-------------|
-| DRAFT | Leave request is in draft state |
-| SUBMITTED | Leave request has been submitted |
-| APPROVED | Leave request has been approved |
-| REJECTED | Leave request has been rejected |
-| CANCELLED | Leave request has been cancelled |
+| Value | Description | UI label (web) |
+|-------|-------------|----------------|
+| DRAFT | Leave request is in draft state | Draft |
+| SUBMITTED | Leave request has been submitted | Submitted |
+| APPROVED | Leave request has been approved | Approved |
+| REJECTED | Leave request has been rejected | Rejected |
+| CANCELLED | Leave request has been cancelled | Cancelled |
+
+**UI labels are render-time only (web client).** The value on the wire, in storage, and in
+`?status=` filters is always the raw enum; the labels above never appear in an API response or a
+stored row. Their ONE home is `leaveStatusLabel` in `web/src/modules/leave/leave.display.ts` — a
+total `Record<LeaveStatus, string>` reached only through the leave module's public entry — so a
+value added to the enum without a label is a compile error, and a label correction propagates to
+every page from that one file. Pages never spell a label literal. Where a row carries the
+read-only `reversed` projection flag, the page applies `displayLeaveStatus(status, reversed)`
+FIRST and passes its result to `leaveStatusLabel` (a reversed row renders "Cancelled"); a surface
+with no reversal input, such as the leave detail page, labels the stored status directly.
 
 ### LeaveRequest
 
