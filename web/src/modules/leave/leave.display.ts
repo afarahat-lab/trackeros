@@ -20,3 +20,34 @@ export function displayLeaveStatus(
 ): LeaveStatus {
   return reversed ? LeaveStatus.CANCELLED : status;
 }
+
+/**
+ * The ONE home for the human-readable label of every `LeaveStatus`.
+ *
+ * `Record<LeaveStatus, string>` is deliberately total: a member added to the
+ * enum without a label here is a compile error, not a silent blank in the UI.
+ * Like `displayLeaveStatus`, this is a pure projection — it holds no state,
+ * persists nothing, and never reaches the wire: it relabels nothing in any API
+ * response or stored value, it is consumed at render time only. It labels the
+ * status it is GIVEN; composing it with `displayLeaveStatus` happens at the
+ * call site, never inside it.
+ */
+export type LeaveStatusLabelMap = Record<LeaveStatus, string>;
+
+const LEAVE_STATUS_LABELS: LeaveStatusLabelMap = {
+  [LeaveStatus.DRAFT]: 'Draft',
+  [LeaveStatus.SUBMITTED]: 'Submitted',
+  [LeaveStatus.APPROVED]: 'Approved',
+  [LeaveStatus.REJECTED]: 'Rejected',
+  [LeaveStatus.CANCELLED]: 'Cancelled',
+};
+
+/**
+ * The label of a displayed status: a direct lookup into `LeaveStatusLabelMap`.
+ * Pure, total, and deterministic — it never throws, never returns undefined,
+ * and has no fallback branch. To render a row that may be reversed, apply
+ * `displayLeaveStatus` first and pass its result here.
+ */
+export function leaveStatusLabel(status: LeaveStatus): string {
+  return LEAVE_STATUS_LABELS[status];
+}
