@@ -54,15 +54,14 @@
 #                       tool) and single-output agents expand the budget
 #                       progressively on truncation, so a hardcoded ceiling only
 #                       re-introduces the mid-JSON cliff.
-#   llm.reasoning_effort — controls how much internal thinking the model
-#                       does before responding (GPT-5.5+ family only).
-#                       Values: xhigh | high | medium | low | non-reasoning
-#                       Use 'high' for high-stakes decisions (architecture,
-#                       self-healing); 'medium' for planning and evaluation;
-#                       'low' for deterministic gate checks (temperature 0.0).
-#                       Omit on agents whose model doesn't use the
-#                       'responses' API shape — the parameter is silently
-#                       dropped on classic chat-completions endpoints.
+#   (llm.reasoning_effort was REMOVED on 2026-10-20. It documented itself here,
+#    was parsed by the loader, and was read by no runtime — None on all twenty
+#    shipped agents. It was kept open in the hope of wiring it, because a retry
+#    at a REDUCED effort was the one retry worth having after a budget
+#    exhaustion. The measurement settled it the other way: effort shifts the
+#    MEAN (low 5,391 < medium 7,501 < high 9,682) while the spike mode is 8x
+#    the largest value at ANY effort, so it is not that lever. Declaring it now
+#    is reported as an unknown llm key rather than silently ignored.)
 #   prompt_extensions — list of standing project rules appended to every
 #                       prompt under a "Project-specific instructions"
 #                       heading
@@ -70,6 +69,19 @@
 agents:
 
   intent-agent:
+    # 🔴 `runtime: base-agent` (owner, 2026-12-01) — the last append-profile role, and with it the
+    # legacy loop's append runtime goes. It is on NO pipeline node: its one entry is
+    # `gestalt agent test intent-agent`, which runs it on `BaseAgent` against a diagnostic
+    # `phase_spec` artifact (the intent spec has the phase spec's shape — CONSTRAINTS.md, the
+    # fifth contract), and applies the same clarification gate the phase loop does.
+    runtime: base-agent
+    # 🔴 REQUIRED FOR AN APPEND PROFILE (2026-11-13): this bound is what stops a `save_` loop,
+    # and unset means UNBOUNDED. Sized from measurement — requests needed is roughly
+    # `items / saves-per-response`, and saves per response measured 1.2-5.0 on this stack
+    # across 4,629 recorded responses. 40 matches the gate agents' tuned value and covers every
+    # recorded observation of this role by an order of magnitude. 🔴 It would NOT cover an
+    # ARCHITECT-scale artifact: 93f4284a's 84 items need ~43 requests at the measured mean.
+    max_iterations: 40
     # The cross-check rule below was in the PLATFORM baseline for intent / design /
     # intent-design. This agent declares its own `rules`, and a declared list REPLACES
     # the baseline's rather than extending it — so this agent never actually received
@@ -88,14 +100,24 @@ agents:
     role: "Senior software architect"
     goal: "Extract a precise, unambiguous specification from a natural language intent"
     llm:
-      model: ~          # null = use platform default. Example: gpt-4o-mini
+      model: gestalt-default    # gateway alias — gestalt_core.llm.gateway.ALIASES says which model serves it
       temperature: 0.1
       max_tokens: 2000
     tools:
       - readFile   # §2 — read code + reference docs while extracting the spec
       - searchFiles
     prompt_extensions: []
-    profile: intent
+    # 🔴 THE PROMPT TEXT, MOVED OUT OF PYTHON (2026-11-18). It lived in this role's
+    # `AppendProfile` and reached the prompt only because the dispatch fell back to it when
+    # config declared nothing — a paragraph no project could edit, in a file no project can
+    # see. `agents.yaml` is the single owner of agent configuration (ADR-062), and the
+    # base-agent runtime reads ONLY config, so this had to move before the role can switch.
+    # Copied VERBATIM: `test_the_prompt_text_lives_in_the_template` compares it byte for
+    # byte against the Python row while both exist.
+    task: |-
+      Analyse the intent and extract the IntentSpec.
+    user_message: |-
+      Analyse the intent in the context above, following the mandatory rules already in the system prompt. First read the reference files listed in the system prompt (ARCHITECTURE.md for system boundaries, AGENTS.md for conventions); use searchFiles to inspect existing patterns. Then produce the IntentSpec by calling the save_<field> tools — one call per success criterion (save_successCriteria), constraint (save_constraints, field 'value'), out-of-scope item (save_outOfScope, field 'value'), and ambiguity (save_ambiguities, with its options + impactIfWrong). When done, give your final answer with the scope object (affectedDomains, affectedLayers, isBreakingChange, estimatedComplexity) — the save tools' descriptions say how this run delivers it.
     reference_paths:
     - HARNESS.json
     - docs/ARCHITECTURE.md
@@ -139,6 +161,11 @@ agents:
               - medium
               - high
               default: low
+        # The spec's `scope` OBJECT (the finalize below). Every field is defaulted, so `scope`
+        # itself defaults to these values — both when `complete` omits it and when the run never
+        # called `complete` at all (schema_gen: a finalize field typed as an all-defaulted model
+        # defaults to that model). Moved here from a flat finalize and a Python default
+        # (`INTENT_SPEC_DEFAULT_SCOPE`, deleted 2026-11-28), so both runtimes read one shape.
         _Scope:
           fields:
             affected_domains:
@@ -164,6 +191,8 @@ agents:
       fields: {}
       append:
         successCriteria: _SuccessCriterion
+        # A SCALAR item type is a list of plain strings: the platform wraps each one for the save
+        # tool (field `value`) and unwraps it in the artifact, in both runtimes.
         constraints: str
         outOfScope: str
         ambiguities: _Ambiguity
@@ -174,135 +203,6 @@ agents:
       required_non_empty:
       - successCriteria
 
-  design-agent:
-    role: "Senior software architect"
-    goal: "Produce domain model changes, API contracts, and component specs"
-    llm:
-      model: ~
-      temperature: 0.2
-      max_tokens: 4000
-    tools:
-      - readFile   # §2 — inspect existing modules/patterns
-      - listDirectory
-      - searchFiles
-    prompt_extensions:
-      - "When your output is a collection of items, produce them one at a time — commit each item as you finish it, reason in free text between items, and signal completion when none remain. Never emit the entire collection in a single response."
-
-  # Merged intent+design agent (consolidation Brief 2). Its structured-output schema, profile,
-  # artifact path, and discovery budget (max_iterations) come from the platform baseline; this
-  # declares only the tunable basics. It replaces intent-agent + design-agent in the pipeline.
-    profile: design
-    rules:
-    - 'Before finalizing your output, cross-check it against the project''s maintained architecture
-      (docs/ARCHITECTURE.md and .gestalt/architecture/reconciled.json) — provided to you as gathered
-      reference context, NOT as an expansion of your task. If your output would contradict a decision
-      already recorded there, do NOT silently diverge: flag the inconsistency (or consult the agent
-      that owns it) so it is resolved deliberately. The maintained document is the source of truth for
-      existing decisions.'
-    reference_paths:
-    - HARNESS.json
-    - docs/ARCHITECTURE.md
-    - docs/GOLDEN_PRINCIPLES.md
-    - AGENTS.md
-    - PLAN.md
-    - .gestalt/architecture/reconciled.json
-    schema:
-      models:
-        _Field:
-          fields:
-            name:
-              type: str
-              optional: false
-            type:
-              type: str
-              optional: false
-            required:
-              type: bool
-              optional: false
-        _Relationship:
-          fields:
-            entity:
-              type: str
-              optional: false
-            type:
-              type: str
-              optional: false
-        _DomainChange:
-          fields:
-            entity_name:
-              type: str
-              optional: false
-            operation:
-              type: str
-              optional: false
-              enum:
-              - create
-              - update
-            fields:
-              type: list[_Field]
-              optional: false
-              default_factory: list
-            relationships:
-              type: list[_Relationship]
-              optional: false
-              default_factory: list
-        _ApiContract:
-          fields:
-            method:
-              type: str
-              optional: false
-              enum:
-              - GET
-              - POST
-              - PUT
-              - PATCH
-              - DELETE
-            path:
-              type: str
-              optional: false
-            description:
-              type: str
-              optional: false
-            request_body:
-              type: dict[str, str]
-              optional: true
-            response_body:
-              type: dict[str, str]
-              optional: true
-            auth_required:
-              type: bool
-              optional: false
-              default: false
-            roles:
-              type: list[str]
-              optional: false
-              default_factory: list
-        _ComponentSpec:
-          fields:
-            name:
-              type: str
-              optional: false
-            type:
-              type: str
-              optional: false
-              enum:
-              - page
-              - component
-              - hook
-              - service
-            description:
-              type: str
-              optional: false
-            props:
-              type: dict[str, str]
-              optional: true
-      fields: {}
-      append:
-        domainChanges: _DomainChange
-        apiContracts: _ApiContract
-        componentSpecs: _ComponentSpec
-      finalize: {}
-      required_non_empty: []
   intent-design-agent:
     # The cross-check rule below was in the PLATFORM baseline for intent / design /
     # intent-design. This agent declares its own `rules`, and a declared list REPLACES
@@ -318,11 +218,13 @@ agents:
     - This spec describes a single phase of a multi-phase feature. If a 'Deferred to later phases' section is present, the items there are intentionally out of scope for this phase — do not flag them as ambiguities or missing functionality.
     - Evaluate the intent against what this phase explicitly commits to delivering, not against the full feature description.
     - Specify WHAT the implementation must satisfy (success criteria, entity/interface invariants, consistency requirements), NOT how to build it. Do not prescribe HTTP methods/paths, component names, or field lists — the code agent chooses the implementation shape.
+    - 'Classify every ambiguity honestly: `category` is its SUBJECT, not whether you could settle it. How the code is built — where it belongs, its structure and naming, how a sibling does it, which reading of a documented rule applies — is `technical`, even when no document settles it. What the user sees or the product should do is `business`. Anything touching security, or that a revert cannot undo, is never `technical`. When the subject itself is unclear, `business`.'
+    - 'For every low- or medium-impact ambiguity, say in `assumed` which reading you go ahead with. Leave it out on a high-impact one: that is not yours to settle here.'
     - A consistency requirement MUST name the exact file/interface to match (referencePath), so the code agent can reuse the existing type/method/pattern instead of drifting.
     role: "Senior software architect"
     goal: "Specify the phase's success criteria, constraints, and the consistency + interface invariants the implementation must satisfy — leaving implementation shape to the code agent"
     llm:
-      model: ~
+      model: gestalt-default    # gateway alias — gestalt_core.llm.gateway.ALIASES says which model serves it
       temperature: 0.15
       # 🔴 2026-10-13 — 5000 -> 12000. This cap was CONFIGURED but never applied to
       # the model on the multi-append path (the path this agent runs on); #306 fixed
@@ -340,6 +242,40 @@ agents:
     prompt_extensions:
       - "When your output is a collection of items, produce them one at a time — commit each item as you finish it, reason in free text between items, and signal completion when none remain. Never emit the entire collection in a single response."
     profile: intent-design
+    # 🔴 SWITCHED TO `runtime: base-agent` (owner, 2026-11-27: "switch intent-design-agent to
+    # runtime: base-agent before the regression, with its hard bound, tested through its
+    # registered activity"). Its 2026-11-24 revert named four behaviours the base-agent dispatch
+    # would have DROPPED; each now lives in the platform, keyed by ARTIFACT, and is tested through
+    # `run_agent_activity` (`test_intent_design_on_base_agent.py`):
+    #   * the CONTRACT — the spec is the fifth platform contract, `phase_spec` (owner,
+    #     2026-11-28; `pipeline.yaml` `artifacts: spec`): the platform owns its phase-scoped path
+    #     `.gestalt/<feature>/<phase>/<attempt>/spec.json`, the fields it reads, and its camelCase
+    #     wire casing (`impactIfWrong`, `referencePath`, …). This `schema:` may EXTEND it;
+    #   * the PHASE-AWARE dispatch — the phase branch, the phase session, the phase-scoped path,
+    #     retry REUSE of the parent attempt's committed spec;
+    #   * the TASK — the phase scope and the owner's `[Clarification]` answer, plus `task:`,
+    #     `reference_paths` and `prompt_extensions`, built exactly as the legacy node builds them;
+    #   * the CLARIFY GATE — keyed by the `phase_spec` contract, with the one-consult detour.
+    # 🔴 ONE RUN, NOT TWO: the legacy runtime ran a DISCOVERY pass (its own
+    # `gathering_max_iterations: 10`) and then the append loop; on `BaseAgent` the reads, the
+    # saves and `final_result` share ONE run (decided 2026-11-07 for the chief), so
+    # `gathering_max_iterations` is GONE from this role — nothing would read it.
+    runtime: base-agent
+    # 🔴 THE PROMPT TEXT, MOVED OUT OF PYTHON (2026-11-18). It lived in this role's
+    # `AppendProfile` and reached the prompt only because the dispatch fell back to it when
+    # config declared nothing — a paragraph no project could edit, in a file no project can
+    # see. `agents.yaml` is the single owner of agent configuration (ADR-062), and the
+    # base-agent runtime reads ONLY config, so this had to move before the role can switch.
+    # Copied VERBATIM: `test_the_prompt_text_lives_in_the_template` compares it byte for
+    # byte against the Python row while both exist.
+    task: |-
+      Specify this phase: its success criteria, constraints, and the entity/interface/consistency invariants the implementation MUST satisfy. Do NOT prescribe implementation shape — no HTTP methods/paths, no component names, no field lists; the code agent chooses the shape.
+    user_message: |-
+      Analyse the intent + phase scope in the context above, following the mandatory rules in the system prompt. FIRST investigate the real codebase (readFile / listDirectory / searchFiles) and the reference docs — the constraint fields are only answerable from what already exists. Then call the save_<field> tools:
+      - ALWAYS produce at least one measurable success criterion (save_successCriteria). This is a planner-decomposed phase, so DERIVE the criteria from the phase scope / PLAN.md even when it does not state them verbatim — a criterion is what a reviewer can check is DONE (e.g. 'the Status enum exposes DRAFT/ACTIVE/ARCHIVED', 'the repository.create call persists a row and returns it', 'invalid input is rejected with a typed error'). Never leave successCriteria empty on the grounds that PLAN.md was not explicit — synthesise them from the phase's purpose.
+      - one call per success criterion (save_successCriteria), constraint (save_constraints, field 'value'), out-of-scope item (save_outOfScope, field 'value'), and ambiguity (save_ambiguities with options + impactIfWrong + category + contradicts);
+      - one call per entity invariant (save_entityInvariants: entity + its lifecycle/rule, NOT its fields), interface constraint (save_interfaceConstraints: the operation that must exist + its auth/idempotency/error rules, NOT its route/verb/body), consistency requirement (save_consistencyRequirements: what to reuse/match + the referencePath to it), and integration point (save_integrationPoints).
+      You decide implementation SHAPE by leaving it out — specify only what must hold. When every item is saved, give your final answer exactly once with the scope object (affectedDomains, affectedLayers, isBreakingChange, estimatedComplexity) — the items are already saved, so it carries only the scope; the save tools' descriptions say how this run delivers it. Do not return the spec as JSON text.
     reference_paths:
     - HARNESS.json
     - docs/ARCHITECTURE.md
@@ -347,8 +283,23 @@ agents:
     - AGENTS.md
     - PLAN.md
     - .gestalt/architecture/reconciled.json
-    max_iterations: 10
-    token_budget: 600000
+    # 🔴 THE HARD BOUND, MEASURED (2026-11-28) from the trace store (`events_core`, the ONE role
+    # definition: `type='GENERATION'` and `gestalt_agent = 'intent-design-agent'`): 5,336
+    # generations, 2026-09-09 → 2026-11-11, in 220 conversations; max 62 / p95 58 requests — and
+    # CENSORED: the legacy append loop ran at its fixed cap of 60 (`DEFAULT_APPEND_RECURSION_LIMIT`;
+    # 8 conversations end at exactly 60), and discovery's max of 10 is ITS cap. On `BaseAgent`
+    # discovery, the saves and `final_result` share ONE run, so 70 = the legacy EFFECTIVE cap
+    # (60 append + 10 discovery). The run's hard stop is 70 + 2 extensions x 17 = 104
+    # (`hard_request_bound`), granted only on measured progress.
+    max_iterations: 70
+    # 🔴 RE-BASED FOR THE WEIGHTED COUNTER (`token_budget_basis: weighted`, required with
+    # `runtime: base-agent`): input + 0.02 x cache read + 4 x (output + output_reasoning) —
+    # INCLUDING reasoning, which the 2026-11-24 figure (370,000) omitted. The worst combined run
+    # (discovery + append, one conversation) weighs 593,089; 1,450,000 is ~2.4x it, the margin the
+    # phase-evaluator's re-base used. Was 600,000 in legacy units, which bounded the APPEND loop
+    # only.
+    token_budget: 1450000
+    token_budget_basis: weighted
     schema:
       models:
         _SuccessCriterion:
@@ -385,6 +336,31 @@ agents:
               - medium
               - high
               default: low
+            # 🔴 WHO CAN SETTLE IT (ADR-089 D1). Read by the platform's router, which only ever routes
+            # a question UP to a person: a missing or unknown category is `business`.
+            category:
+              type: str
+              optional: true
+              enum:
+              - business
+              - security
+              - irreversible
+              - technical
+              - platform
+              description: 'What the question is ABOUT, which says who settles it. business: what the user or the product wants. security: authentication, authorisation, secrets, personal data, network exposure, or a NEW third-party dependency. irreversible: an effect reverting a commit cannot undo. technical: the codebase itself — where code belongs, how a sibling does it, which reading of a documented rule applies, naming, structure — even when no document settles it. platform: the platform itself looks wrong. When the subject is unclear: business.'
+            contradicts:
+              type: list[str]
+              optional: true
+              description: 'Every owner ruling, golden principle or Accepted ADR that one of the options would contradict, by id. Give an empty list when none is contradicted.'
+            assumed:
+              type: str
+              optional: true
+              description: 'For a low- or medium-impact ambiguity only: the reading you go ahead with, in one sentence. It is recorded, so a person can see what you took.'
+        # The spec's `scope` OBJECT (the finalize below). Every field is defaulted, so `scope`
+        # itself defaults to these values — both when `complete` omits it and when the run never
+        # called `complete` at all (schema_gen: a finalize field typed as an all-defaulted model
+        # defaults to that model). Moved here from a flat finalize and a Python default
+        # (`INTENT_SPEC_DEFAULT_SCOPE`, deleted 2026-11-28), so both runtimes read one shape.
         _Scope:
           fields:
             affected_domains:
@@ -457,6 +433,8 @@ agents:
       fields: {}
       append:
         successCriteria: _SuccessCriterion
+        # A SCALAR item type is a list of plain strings: the platform wraps each one for the save
+        # tool (field `value`) and unwraps it in the artifact, in both runtimes.
         constraints: str
         outOfScope: str
         ambiguities: _Ambiguity
@@ -464,6 +442,10 @@ agents:
         interfaceConstraints: _InterfaceConstraint
         consistencyRequirements: _ConsistencyRequirement
         integrationPoints: _IntegrationPoint
+        # Phase 7 slice 6 (owner, 2026-12-16; ADR-087 M7) — the ids of the owner's past decisions
+        # this spec RELIED ON, from the ones the platform showed it. OPTIONAL in the `phase_spec`
+        # contract; the platform keeps only ids it gave the run.
+        reliedOnRulings: str
       finalize:
         scope:
           type: _Scope
@@ -472,19 +454,34 @@ agents:
       - successCriteria
 
   context-agent:
+    max_iterations: 40
     role: "Technical writer"
+    # 🔴 EDITS DOCUMENTS THROUGH WRAPPED SERENA (owner, 2026-11-26; rulings 2026-11-27 —
+    # docs/claude/DECISIONS.md#context-agent-serena-2026-11-27). It produces `domain_doc`,
+    # `decisions_doc` and `agents_doc` (pipeline.yaml), and that `produces:` IS its write authority
+    # for those judged documents. It does NOT write docs/ARCHITECTURE.md: the planning-time
+    # architecture node owns `architecture_doc`. It still READS it (reference_paths).
+    #
+    # 🔴 SWITCHED TO `runtime: base-agent` 2026-11-27, MEETING THE CONDITION ITS 2026-11-24 REVERT
+    # SET: "switch this role only after the write-and-refuse mechanics move into BaseAgent,
+    # parameterised by ARTIFACT rather than by role." They now live in the document-editing
+    # dispatch, chosen because this node's `produces` names `kind: document` artifacts: Serena edits
+    # a STAGED copy, every write is checked against `produces` before it is forwarded, refusals
+    # become findings, and the staged copy is validated and applied in one commit — or not at all.
+    # The legacy `context` profile's `save_updates` (edits the PLATFORM applied) is gone from this
+    # role; the agent now edits, and the platform only checks and applies.
+    runtime: base-agent
     write_paths:
-      # Brief 1 — what THIS agent may write. GOVERNANCE files (docs/GOLDEN_PRINCIPLES.md,
-      # HARNESS.json, agents.yaml, harness/pipeline.yaml) are refused regardless of what is
-      # listed here: a per-project config must not grant an agent authority over the rules the
-      # platform judges the project by. See gestalt_core/agents/write_policy.py.
-      - docs/ARCHITECTURE.md
       - docs/DOMAIN.md
       - docs/DECISIONS.md
       - AGENTS.md
     goal: "Keep project context files accurate and up to date"
+    rules:
+    - 'A document you maintain states ONLY WHAT IS TRUE NOW. The history of how it changed belongs in the decisions log or in version history, never in the document itself. Do not add a note that says what a section "used to say", "named until <date>", or "previously claimed" — and when you correct something, delete the wrong statement rather than annotating it. The reason is measured, not stylistic: every reader of these files reads them as specification, and an amendment note that quotes what it corrected is indistinguishable from the defect it describes. On 2026-11-04 the architecture crew read a note recording that a helper list had "named `titleCase` until 2026-11-03, a function that does not exist", raised it as a stale citation needing a documentation task, and PARKED THE RUN — the correction had already been made, and the note describing it was what stopped the next feature. The same shape had already caused a mechanical check to report a false failure on four branches whose fix was correct. If a change needs explaining, explain it in the commit message and in the decisions log, where a reader is asking what changed.'
+    - 'A statement that is about to stop being true is not current truth either. Do not write that something "does not exist" or "is not yet implemented" when the work in flight will create it: by the time the document is read, it is wrong in the other direction. State what the project has, and let the next change update it.'
+    - 'You maintain what THIS FEATURE touched, and nothing else. Do not remove or rewrite content the feature did not touch — a whole section, or a 🔴 block — even when it reads as stale, or as history the first rule above would keep out of anything you write: that rule governs what you WRITE, not what others wrote before you. If you believe untouched content is wrong, leave it verbatim and report it as a FINDING in your summary. End-of-run validation refuses the whole run when a 🔴 block or a section that names nothing this feature changed is removed, and then nothing is applied. (Owner, 2026-12-04: on V7 a documentation pass for a slugify change deleted two 🔴 blocks about the project''s seeded stack, and the run parked.)'
     llm:
-      model: ~
+      model: gestalt-default    # gateway alias — gestalt_core.llm.gateway.ALIASES says which model serves it
       temperature: 0.1
       # 🔴 2026-10-13 — 8000 -> 40000. This cap was CONFIGURED but never applied to
       # the model on the multi-append path (the path this agent runs on); #306 fixed
@@ -501,60 +498,56 @@ agents:
       - searchFiles       # find where references need to change
       - getFileTree       # understand project layout
       - gitDiff           # §2 — see what this phase changed before updating docs
+      # Serena tools — in the same list as every other tool; a name says where a tool comes
+      # from (gestalt_core.agents.tool_kinds). Bound ONLY because this role's node `produces:`
+      # document artifacts. Each call is checked BEFORE it is forwarded: reads against
+      # read_paths, writes against the node's `produces`. Serena runs on a STAGED copy that is
+      # validated and applied all-or-nothing at the end of the run. Only these eight are
+      # wrapped; `replace_symbol_body` / `insert_after_symbol` are refused at load (measured
+      # broken on Serena 2.1.0), as are the multi-file and shell/memory tools.
+      - get_symbols_overview   # list a document's headings without reading it whole
+      - find_symbol            # one section, by heading (relative_path required)
+      - search_for_pattern     # find text inside a document (relative_path required)
+      - read_file              # a line range of a document
+      - list_dir
+      - find_file
+      - replace_content        # WRITE — edit text inside a section
+      - insert_before_symbol   # WRITE — add a new section before an existing heading
     prompt_extensions: []
-    profile: context
-    # §3 — NARROWED to the files this agent MAINTAINS. Audited on run f890ed1a: all five previous
-    # references were read exactly 8 times each (once per invocation), which is the turn-1 bulk
-    # load, not evidence of need — the agent loads every reference it is given before it knows what
-    # the phase changed.
-    #   docs/ARCHITECTURE.md  KEPT   it writes this; 16 reads (8 whole + 8 paged remainders)
-    #   AGENTS.md             KEPT   it writes this
-    #   docs/DOMAIN.md        ADDED  it writes this and read it 15x by discovering it itself
-    #   docs/DECISIONS.md     ADDED  same, 6 reads
-    #   docs/GOLDEN_PRINCIPLES.md  DROPPED — since Brief 1 it CANNOT write this file (governance),
-    #                          and it does not need to READ it either: the gate judges the code
-    #                          against the principles; documenting what a phase built does not.
-    #   HARNESS.json          DROPPED — project identity and infrastructure; nothing a phase's
-    #                          documentation depends on.
-    #   PLAN.md               DROPPED — redundant with the phase spec, which the task already
-    #                          injects by path and which the instruction points at for drift checks.
+    task: |-
+      Update the project context documents to reflect what this phase ACTUALLY built — document the committed implementation, not the plan. Only edit documents that genuinely need to change.
+    user_message: |-
+      This runs AFTER code-generation, so the phase's code is committed on this branch. Inspect the REAL committed diff with gitDiff (+ readFile) to see what was actually implemented, and document THAT. Use the phase spec's invariants/constraints only as a CHECK against drift: if the code diverges from a spec invariant, document the code as built and note the divergence — do NOT document the plan's prescribed shape when the implementation chose a different valid one.
+
+      HOW TO READ AND EDIT. The documents you maintain are docs/DOMAIN.md, docs/DECISIONS.md and AGENTS.md; you edit them with Serena's tools, and every edit is checked and validated before anything is applied.
+      1. Read the PHASE DIFF first (gitDiff), so you know which documentation is affected.
+      2. Find the section to change without reading a whole document: `get_symbols_overview(relative_path=...)` lists its headings, and `find_symbol(name_path_pattern="<heading>", relative_path=..., include_body=true)` returns one section.
+      3. Edit with `replace_content(relative_path, needle, repl, mode="literal")` to change text inside a section, or `insert_before_symbol(name_path="<heading>", relative_path, body)` to add a new section before an existing heading — end the body with a blank line.
+      4. Change ONLY the sections the phase affects. End-of-run validation refuses the whole run if a section you did not address changed, and then NOTHING is applied.
+
+      🔴 do NOT read a large document whole: a tool loop re-sends the whole conversation on every turn, so one full read is paid again on every remaining turn.
+
+      When you are done, report what you changed. If nothing needs to change, say so and change nothing.
     reference_paths:
     - docs/ARCHITECTURE.md
     - docs/DOMAIN.md
     - docs/DECISIONS.md
     - AGENTS.md
-    token_budget: 800000
+    # 🔴 RE-BASED FOR THE WEIGHTED COUNTER, 2026-11-27, by the same method as constraint-agent's:
+    # legacy weights fresh x1, cache x0.1, output x1; BaseAgent fresh x1, cache x0.02, output x4
+    # (output INCLUDING reasoning — disjoint keys in this store). MEASURED over every GENERATION
+    # tagged `gestalt_agent = context-agent` (3,381 calls): the weighted counter totals 0.8954x the
+    # legacy one — LOWER, because this role's traffic is cache-heavy (249M cache-read vs 25M fresh
+    # input tokens). Positive control, same query: constraint-agent 1.2486x against its recorded
+    # 1.2491x.   800,000 x 0.8954 = 716,320 -> 720,000
+    token_budget: 720000
+    token_budget_basis: weighted
     schema:
-      models:
-        _Update:
-          fields:
-            path:
-              type: str
-              optional: false
-              description: Context file path, e.g. docs/DOMAIN.md or AGENTS.md
-            section:
-              type: str
-              optional: true
-              description: >-
-                STRONGLY PREFERRED. The exact markdown heading text whose body this update
-                replaces, e.g. "Phase 3 delivered" — copy it verbatim from the heading index in
-                your task. With it, `content` is the NEW BODY OF THAT SECTION ONLY and every
-                other byte of the file is left untouched, so you need only read that section.
-                You may write the body alone — the heading line is kept for you.
-                Omit it ONLY to create a new file or to rewrite one whole, which requires having
-                read the entire file and is refused otherwise.
-            content:
-              type: str
-              optional: false
-              description: >-
-                With `section`, the new body of that section alone. Without `section`, the FULL
-                new contents of the file.
-      fields: {}
-      append:
-        updates: _Update
-      finalize: {}
-      required_non_empty: []
-
+      fields:
+        summary:
+          type: str
+          optional: false
+          description: What you changed in which document and why — or that nothing needed to change.
   code-agent:
     # ADR-060 reference docs the code agent reads (CONFIG, not hardcoded): the stack, the
     # architecture, the plan, the coding conventions, and the cross-cutting golden principles the
@@ -567,32 +560,26 @@ agents:
     - PLAN.md
     rules:
     - Generated code must compile without errors. Verify with executeScript before returning.
-    - All imports must resolve to files that exist in the project or are declared in package.json.
+    - All imports must resolve to a file that exists in the project or to a dependency the project's own manifest declares. AGENTS.md names this project's manifest and its import conventions — read it rather than assuming one stack's.
     - You MUST run a compile/lint check via executeScript before emitting the final files. This is not optional.
-    - Do not use require() for JSON imports — import them using ES module syntax with resolveJsonModule enabled in tsconfig.
+    - 'Follow the import and module conventions in AGENTS.md section `## Stack conventions`. They are this project''s, derived from its own stack; do not apply another stack''s module syntax, build settings or compiler flags because they are familiar.'
     - Before generating any repository, service, or controller code, read the DTO and interface files it will use. Never reference a field on a type without confirming it exists in the type definition.
     - Before generating code that calls methods on a dependency, read the dependency's source file to confirm which methods exist. Only call methods that are actually defined.
     - Read the project's compiler/linter configuration file (tsconfig.json, mypy.ini, pyproject.toml, .eslintrc etc) before generating code. Follow the strictness settings it defines — do not assume permissive defaults.
     - Read the project's dependency manifest (package.json, requirements.txt, go.mod, pom.xml etc) before importing external packages. Only import packages that are listed as dependencies.
     - Your verification command is configured to fail when no source implementation files exist. You MUST write implementation files before verification can pass. Do not consider the task complete based on a passing verification that ran before any source files were written.
-    - When code in one module needs data or behavior owned by another module, depend on that module's public SERVICE interface — never import another module's repository or other private files. A module's repository is private to that module; cross-module access goes through the owning module's service. A service may import its own module's repository interface (the standard repository pattern).
+    - When code in one module needs data or behaviour owned by another module, depend on that module's DECLARED PUBLIC ENTRY POINT — never import another module's private internals. Within a module, importing its own internals is correct. `docs/ARCHITECTURE.md` states what this project's modules expose publicly; read it rather than assuming a layering convention.
     - Every method that calls an injected repository or external service must wrap the call in explicit error handling. Do not let errors from dependency calls propagate unhandled.
     role: "Senior TypeScript engineer"
     goal: "Generate production-quality TypeScript code that follows the project harness"
     llm:
-      model: ~          # Example: set to "gpt-4o" to use a specific model
+      model: gestalt-code    # gateway alias — gestalt_core.llm.gateway.ALIASES says which model serves it
       temperature: 0.2
       max_tokens: 8000
-    tools:
-      - readFile          # read existing files before modifying
-      - listDirectory     # explore the project structure
-      - searchFiles       # find where things are defined
-      - getFileTree       # understand project layout
-      - executeScript     # verify generated code (compile / lint / etc.)
-                          # The agent picks the command — there are NO
-                          # hardcoded shell strings on the platform.
-                          # Hard blocklist: rm -rf, git push/commit/reset/rebase,
-                          # curl|sh, wget|sh, > /etc/, sudo (never overridable).
+    # NO `tools:` (2026-12-02). The code agent is a subprocess backend (OpenHands, Claude Code)
+    # with its OWN toolset — read, edit, run — and nothing reads this role's `tools`,
+    # `read_paths` or `write_paths`. Declaring them is refused at load for a role not on
+    # `runtime: base-agent` (docs/guides/agent-tools.md §8).
     # Stack-specific coding conventions generated by the
     # `generateStackConfig` LLM call at `gestalt init` time.
     # Add more project-specific extensions below as needed.
@@ -609,21 +596,29 @@ agents:
     delegation_max_subtasks: 4
     delegation_subagent_iterations: 30
 
-  test-agent:
-    role: "Senior QA engineer"
-    goal: "Generate comprehensive Jest tests mapped to success criteria"
-    llm:
-      model: ~
-      temperature: 0.1
-      max_tokens: 6000
-    prompt_extensions: []
 
   # ── Gate layer (Amendment 2026-06: tools enabled by default) ──
   constraint-agent:
+    # 🔴 THE SINGLE RUNTIME (roadmap item 6). This role's tool loop moves to
+    # `BaseAgent` / Pydantic AI; `gateRuntime` below still selects WHICH gate graph
+    # builds its prompt and reads its findings. Different questions, both config.
+    #
+    # 🔴 IT IS ONE EDIT WITH THE BUDGET BELOW, NOT TWO, AND THE PLATFORM ENFORCES THAT:
+    # `token_budget_basis` is REFUSED on a legacy role ("the key would describe a
+    # weighting nothing applies") and a base-agent role carrying a budget WITHOUT it is
+    # refused too. A re-based figure and the runtime it was based on cannot be split
+    # across two changes — which is the loader doing its job, not an inconvenience.
+    runtime: base-agent
+    # Whose output this agent JUDGES. Declared, because the platform cannot derive it: `code-agent`
+    # runs as a pipeline ACTION and this agent is a roster PARAMETER on another, so neither appears
+    # in any data-flow edge. Read by `cross_family_review_problems` — a judge on the same model
+    # family as its subject shares the priors that produced the defect.
+    reviews:
+    - code-agent
     role: "Architectural constraint evaluator"
     goal: "Verify generated code satisfies all project architectural rules using executeScript + read-only file tools"
     llm:
-      model: ~
+      model: gestalt-reasoning    # gateway alias — gestalt_core.llm.gateway.ALIASES says which model serves it
       temperature: 0.0
       # 🔴 §2 (2026-10-13) — 4,000 -> 40,000, AND IT IS NOW ACTUALLY APPLIED. This value reached
       # the agent, was rendered into the prompt as a budget directive and passed to the
@@ -665,15 +660,20 @@ agents:
       - gitDiff
     prompt_extensions: []
     rules:
-    - Data access is only permitted in the designated data access layer of this project. Code in business logic, presentation, or routing layers must delegate all data operations to the data access layer.
-    - The data access layer is the only layer permitted to contain connection management, query execution, and direct interaction with the data store.
-    - Each architectural layer communicates only with its immediately adjacent layer. Layers must not bypass intermediate layers.
-    - Dependencies flow in one direction only — from outer layers toward inner layers. Inner layers must not depend on outer layers. Separately, a CROSS-MODULE dependency is permitted ONLY if the importing module's entry in the dependency map in ARCHITECTURE.md lists the imported module. An import of a module that is absent from that list IS a violation even when both modules sit at the same layer — report it with rule id dependency-direction.
-    - Error handling must be explicit. Callers must not be exposed to unhandled failures from dependencies.
+    # 🔴 THE PROJECT'S ARCHITECTURE RULES USED TO BE LISTED HERE, AND THAT WAS THE DEFECT.
+    # Five of them — data-access-layer-only, layer-adjacency, dependency-direction,
+    # explicit-error-handling — stated what THIS project's architecture is, inside config ADR-064
+    # injects verbatim into the prompt. So a project initialised from this template was told to
+    # enforce a layered persistence architecture before anyone had decided it had one, and the
+    # only way to correct it was to edit an agent. They now live in `docs/ARCHITECTURE.md`
+    # under `## Architecture rules`, with the same ids, where the PROJECT owns them and one edit
+    # changes what every agent enforces. What is left here is how to do the job.
+    - 'The rules you enforce are the project''s, not yours: `docs/ARCHITECTURE.md` section `## Architecture rules` lists each one with its id, and `HARNESS.json`''s `constraints.rules` entries whose `enforcer` is `agent` add to them. Read both — they are in your reference paths — and treat them as the COMPLETE set. Report every finding under the id given there. Do NOT enforce an architectural convention those documents do not state, however standard it is: a rule this project did not adopt produces a finding nobody can act on, and the project''s own documents are the only place that settles what its architecture is.'
+    - 'A CROSS-MODULE dependency is permitted ONLY if the importing module''s entry in the dependency map in ARCHITECTURE.md lists the imported module. An import of a module that is absent from that list IS a violation even when both modules sit at the same layer — report it with rule id dependency-direction. If ARCHITECTURE.md has no dependency map, say so in your summary and do not infer one; a map you derive from the current imports records today''s accidents as policy.'
     - 'Do not redefine a symbol another module already owns. The platform has ALREADY enumerated every exported declaration in this repository and given you the complete list of names exported by more than one module, in the ''Symbol-ownership candidates (R6)'' section below. Judge those candidates: for each one, read the declarations and decide whether they are the SAME CONCEPT (same shape, same meaning, one rightful owner) or genuinely DIFFERENT concepts that happen to share a name. The test is conceptual identity, NOT name identity — a shared name with different fields or meaning, owned by THIS module, is a legitimately distinct declaration and is not a violation. Where they ARE the same concept, the fix is to import from the owning module''s public entry point instead of declaring a second copy. DO NOT search, grep, list or sweep the tree for candidates: the list is computed and complete, and a sweep is how this rule used to consume an entire review budget without reaching a verdict. The ''Deterministic checks the platform has ALREADY run'' block states R6''s result explicitly, including when it is zero — trust that line and do NOT grep to confirm it.'
     guidance:
       Verification guidance:
-      - Before evaluating any finding, read ARCHITECTURE.md to understand this project's specific layer names, boundaries, and directory structure. Use this to determine what constitutes the data access layer, business logic layer, and routing layer for this project.
+      - Before evaluating any finding, read ARCHITECTURE.md to learn THIS project's own layer names, boundaries and directory structure, and use them to decide which part of the tree each rule governs. Do not assume a set of layers the document does not name — a rule applied to a layer this project does not have produces a finding nobody can act on.
       - A finding is only valid if it violates a rule given the actual structure of this project as described in ARCHITECTURE.md.
       - 'Scope your evaluation to the files changed in this phase only; files outside that set were passing
         before this phase, so do not re-evaluate them. When the ''Phase scope'' block LISTS the changed
@@ -687,12 +687,12 @@ agents:
         that the default branch had ADDED after the branch was cut (the branch''s real change to that file
         was +14/-2). You cannot tell the difference from inside the output, so use the tool. If gitDiff
         fails or returns empty, fall through to evaluating the artifact files inlined above.'
-      - 'The repository pattern is sanctioned data-access delegation. A business-logic-layer service that depends on a repository INTERFACE — via constructor injection or by importing the interface type — is correctly delegating data access to the data access layer; this is NOT a data-access-layer violation. Only flag a data-access violation when a non-data-access-layer file performs data access DIRECTLY: inline SQL, connection management, query execution, or direct datastore calls.'
+      - DELEGATION THROUGH A DECLARED INTERFACE IS NOT A VIOLATION OF THE RULE IT DELEGATES. When a rule confines a concern to one layer, code outside that layer which depends on that layer's INTERFACE — by constructor injection, or by importing the interface type — is delegating correctly and is NOT a violation. Flag one only when a file outside the owning layer PERFORMS the concern itself, directly. ARCHITECTURE.md names the owning layer and what performing it directly means here; do not substitute your own notion of either.
       - Before reporting an import as a broken, missing, or non-existent dependency, confirm the target file is actually absent on the branch using readFile or `ls` via executeScript. A file created in a PRIOR phase is intentionally not in this phase's diff but DOES exist on the branch — never flag an import of a prior-phase file as broken or missing.
       - Consult the dependency-direction graph in ARCHITECTURE.md. A cross-module dependency that follows a documented allowed direction is sanctioned — do not flag it as a circular or bidirectional-dependency risk unless you find an ACTUAL reverse import that creates a cycle. Speculative risk is not a violation.
-      - The project's shared infrastructure directory (the common/shared module location defined in ARCHITECTURE.md) hosts cross-cutting infrastructure — shared connection pools or clients, utility modules, and shared type definitions. This directory is sanctioned shared infrastructure, NOT a layering violation. Data-access-layer code that imports a shared connection pool or client from the shared infrastructure directory is following the correct pattern. Do NOT flag such imports as data-access-layer violations, and do NOT flag the shared connection/utility module itself as data access outside the data access layer.
-      - A service class calling a method on an injected repository interface is correct delegation to the data-access layer. Do NOT flag this as direct data access — the call goes through the interface, not to a data store directly.
-      - Reading properties or fields on a domain model object that was returned by a repository call is business logic, not data access. Do NOT flag field access on fetched domain objects as a data-access-layer violation.
+      - A SHARED-INFRASTRUCTURE LOCATION IS SANCTIONED, NOT A LAYERING VIOLATION. Where ARCHITECTURE.md defines a common or shared module location, it hosts cross-cutting infrastructure — shared clients and pooled resources, utility modules, shared type definitions. Code in the layer that owns a concern importing such a resource from there is following the correct pattern, and the shared module itself is not misplaced by virtue of what it holds. Do NOT flag either as a layering violation.
+      - Calling a method on an injected interface IS the delegation. Do NOT flag the call as performing the concern directly — it goes through the interface, not to the underlying resource.
+      - Reading fields or properties on an object that a delegated call RETURNED is ordinary logic, not a second performance of the concern. Do NOT flag field access on returned objects as a violation of the rule that confined it.
     reference_paths:
     - HARNESS.json
     - docs/ARCHITECTURE.md
@@ -737,8 +737,49 @@ agents:
     # two large slices and does nothing about WHY they are large. `(unscoped)` is a catch-all
     # holding every file no module owns (12 of 18 on one measurement, including the tests), and a
     # slice that is a leftover bin is the next thing to fix — not the cap again.
-    max_iterations: 80
-    token_budget: 1600000
+    # 🔴 NEUTRAL, NOT CALIBRATED FOR ANY ONE PROJECT (2026-11-10). These were 80 / 1,600,000,
+    # raised on measurements from ONE project (trackeros: `leave` at 64 calls / 827,447 tokens,
+    # `(unscoped)` truncating at 62, ~18,000 tokens per iteration). Those measurements were
+    # right and the values were right FOR THAT PROJECT — and the template ships to every
+    # project, so a three-file repository inherited a bound sized for a large TypeScript
+    # monolith. A project with that scale declares its own values and HOLDS them (`hold:`),
+    # which is what makes the template's job neutrality rather than calibration.
+    #
+    # 40 / 1,000,000 is the per-phase tier's own value before the 2026-10-12 raise, not a new
+    # guess. The arithmetic the invariant requires still holds: 40 x 15,584 (worst observed
+    # per-turn spend) = 623,360, so ITERATIONS remain the binding bound — pinned by
+    # `test_the_gate_s_budget_cannot_bind_before_its_ITERATION_cap`.
+    #
+    # 🔴 THE COST, STATED: a NEW project at trackeros's scale will truncate where trackeros did,
+    # and a truncated review is INCONCLUSIVE rather than lenient. It degrades LOUDLY — the
+    # verdict carries `truncated` / `iterations_exhausted` — so it costs that project a round
+    # and a loud message, which is the price of not shipping someone else's calibration.
+    max_iterations: 40
+    # 🔴 RE-BASED FOR THE WEIGHTED COUNTER, 2026-11-20. The two runtimes weight a budget
+    # differently — legacy: fresh x1, cache x0.1, output x1; `BaseAgent`: fresh x1,
+    # cache x0.02, output x4 (from the price table) — so the same figure does not mean
+    # the same work on both, and the direction depends on the AGENT'S OWN traffic.
+    #
+    # MEASURED, `default.events_core`, every GENERATION named `constraint-agent` (7,331
+    # calls): the weighted counter totals **1.2491x** the legacy one for this role.
+    # The factor is EXACT rather than sampled, because both weightings are linear in
+    # (fresh, cache, output), so the population ratio IS the per-run ratio.
+    #     1,000,000 x 1.2491 = 1,249,100  ->  1,250,000
+    #
+    # 🔴 THE RE-BASE RAISES IT, and an earlier draft of this had it LOWERING. That draft
+    # read `provided_usage_details['output']` as the completion count; in this store
+    # `output` and `output_reasoning` are DISJOINT keys (rows exist with output=0 and
+    # output_reasoning=65,536), and reasoning is ~17x output for these roles. Dropping it
+    # inverted the ratio to 0.62 and would have CUT a budget the weighted counter spends
+    # 1.25x faster — a false truncation arriving as a tidy-looking number.
+    #
+    # 🔴 NOT a per-invocation p95: the store cannot answer that. These generations are
+    # root spans (7,113 of 7,331 carry no `parent_span_id`, `trace_id` is unique per
+    # generation), so nothing groups the calls of ONE tool-loop run — and `session_id`
+    # spans a whole feature (up to 5,637 gate calls). The ratio is what the data supports.
+    # The regression re-measures against the per-run summary table, which does group.
+    token_budget: 1250000
+    token_budget_basis: weighted
     schema:
       models:
         _Finding:
@@ -782,6 +823,21 @@ agents:
       required_non_empty: []
 
   review-agent:
+    # 🔴 THE SINGLE RUNTIME (roadmap item 6). This role's tool loop moves to
+    # `BaseAgent` / Pydantic AI; `gateRuntime` below still selects WHICH gate graph
+    # builds its prompt and reads its findings. Different questions, both config.
+    #
+    # 🔴 IT IS ONE EDIT WITH THE BUDGET BELOW, NOT TWO, AND THE PLATFORM ENFORCES THAT:
+    # `token_budget_basis` is REFUSED on a legacy role ("the key would describe a
+    # weighting nothing applies") and a base-agent role carrying a budget WITHOUT it is
+    # refused too. A re-based figure and the runtime it was based on cannot be split
+    # across two changes — which is the loader doing its job, not an inconvenience.
+    runtime: base-agent
+    # See `constraint-agent.reviews`. The review agent judges the whole feature: the code the code
+    # agent wrote, and the documentation and context the context agent assembled.
+    reviews:
+    - code-agent
+    - context-agent
     rules:
     - Only flag violations for concerns explicitly in scope for this intent.
     - Do not flag items as missing if they already exist on the project main branch.
@@ -793,7 +849,7 @@ agents:
     role: "Senior engineer and code reviewer"
     goal: "Assess generated code quality and architectural correctness — verify findings with executeScript before flagging"
     llm:
-      model: ~
+      model: gestalt-reasoning    # gateway alias — gestalt_core.llm.gateway.ALIASES says which model serves it
       # 0.0 — a gate agent is deterministic, like constraint-agent beside it. This read 0.1
       # until 2026-09-20, while the platform baseline it inherited the rest of its config
       # from said 0.0; the template won, so 0.0 was never actually in effect and nobody
@@ -808,7 +864,15 @@ agents:
       #   p99 12,092 · largest legitimate 23,364 · 0 call(s) at the 65,536 ceiling
       # 32,000 is 1.37x the largest legitimate completion and stays under half
       # the registry ceiling, so it bounds a runaway without bounding real work.
-      max_tokens: 32000
+      #
+      # 🔴 2026-10-26 — 32000 -> 44000, BEFORE it binds. The "#306 fixed that forwarding" above
+      # was true for `append_profile` only; the review graph calls `run_append_design` directly
+      # and dropped the cap until today, so 32,000 has never applied to this agent. Re-measured
+      # over 10,806 calls (90 days): largest legitimate **31,096** — 1.03x under 32,000, which
+      # would truncate real work the moment it binds — then 28,321 · 26,544 · 26,101, and 13
+      # calls at the 65,536 runaway. 44,000 is 1.42x the largest legitimate, the same headroom
+      # constraint-agent carries, and 67% of the ceiling.
+      max_tokens: 44000
     # §2 — the LIVE review tool set: gitDiff discovers this phase's changed files (the
     # review runtime's first step), then readFile/searchFiles spot-check them. Same hard
     # blocklist as code-agent applies (no rm -rf / no git push / no sudo / no curl|bash).
@@ -841,7 +905,6 @@ agents:
       - searchFiles
     prompt_extensions: []
 
-  # ── Maintenance layer (Amendment 2026-06: tools enabled) ──────
     gate_runtime: review
     reference_paths:
     - HARNESS.json
@@ -862,7 +925,24 @@ agents:
     # leaving 40% unused. At 80 iterations the budget comes within reach, which is why
     # `test_truncation_is_attributed_to_the_right_bound` pins that a budget stop is reported as a
     # budget stop — raising the cap again would not fix one.
-    max_iterations: 80
+    # 🔴 NEUTRAL, NOT CALIBRATED FOR ANY ONE PROJECT (2026-11-10). These were 80 / 1,600,000,
+    # raised on measurements from ONE project (trackeros: `leave` at 64 calls / 827,447 tokens,
+    # `(unscoped)` truncating at 62, ~18,000 tokens per iteration). Those measurements were
+    # right and the values were right FOR THAT PROJECT — and the template ships to every
+    # project, so a three-file repository inherited a bound sized for a large TypeScript
+    # monolith. A project with that scale declares its own values and HOLDS them (`hold:`),
+    # which is what makes the template's job neutrality rather than calibration.
+    #
+    # 40 / 1,000,000 is the per-phase tier's own value before the 2026-10-12 raise, not a new
+    # guess. The arithmetic the invariant requires still holds: 40 x 15,584 (worst observed
+    # per-turn spend) = 623,360, so ITERATIONS remain the binding bound — pinned by
+    # `test_the_gate_s_budget_cannot_bind_before_its_ITERATION_cap`.
+    #
+    # 🔴 THE COST, STATED: a NEW project at trackeros's scale will truncate where trackeros did,
+    # and a truncated review is INCONCLUSIVE rather than lenient. It degrades LOUDLY — the
+    # verdict carries `truncated` / `iterations_exhausted` — so it costs that project a round
+    # and a loud message, which is the price of not shipping someone else's calibration.
+    max_iterations: 40
     # 🔴 DOUBLED WITH THE ITERATION CAP (2026-10-11). 800,000 -> 1,600,000.
     #
     # The two bounds must not disagree about how big the work is — the invariant
@@ -874,7 +954,42 @@ agents:
     #
     # And it is not hypothetical at this cap: on `93f4284a` the `leave` slice spent 725,628
     # tokens in 40 iterations = 18,141/turn, so 80 turns is ~1.45M.
-    token_budget: 1600000
+    # 🔴 RE-BASED FOR THE WEIGHTED COUNTER, 2026-11-20. The two runtimes weight a budget
+    # differently — legacy: fresh x1, cache x0.1, output x1; `BaseAgent`: fresh x1,
+    # cache x0.02, output x4 (from the price table) — so the same figure does not mean
+    # the same work on both, and the direction depends on the AGENT'S OWN traffic.
+    #
+    # MEASURED, `default.events_core`, every GENERATION named `review-agent` (12,026
+    # calls): the weighted counter totals **1.2117x** the legacy one for this role.
+    # The factor is EXACT rather than sampled, because both weightings are linear in
+    # (fresh, cache, output), so the population ratio IS the per-run ratio.
+    #     1,000,000 x 1.2117 = 1,211,700
+    #
+    # 🔴 BUT THE SHIPPED FIGURE IS 1,250,000 — constraint-agent's, not this role's. Two reasons,
+    # and the first is enforced: `gate_budget_problems` REFUSES a review budget below the phase
+    # gate's (`gate_budget_inversion`), because the review reads a whole feature's diff in slices
+    # where the gate reads one phase's, so it can never need less. Re-basing each role by its own
+    # ratio would have INVERTED them, 1,210,000 against 1,250,000 — the exact shape that cost a
+    # two-hour run on `93f4284a`, whose eleventh slice was cut at ~1,207,891 of 1,200,000 and
+    # reported the whole review inconclusive. Second, the two roles kept EQUAL bounds on purpose
+    # ("they run on the SAME slices of the same diff, so a difference would need its own
+    # justification"), and 1,250,000 preserves that while being LOOSER than this role's own
+    # measurement rather than tighter.
+    #
+    # 🔴 THE RE-BASE RAISES IT, and an earlier draft of this had it LOWERING. That draft
+    # read `provided_usage_details['output']` as the completion count; in this store
+    # `output` and `output_reasoning` are DISJOINT keys (rows exist with output=0 and
+    # output_reasoning=65,536), and reasoning is ~17x output for these roles. Dropping it
+    # inverted the ratio to 0.62 and would have CUT a budget the weighted counter spends
+    # 1.25x faster — a false truncation arriving as a tidy-looking number.
+    #
+    # 🔴 NOT a per-invocation p95: the store cannot answer that. These generations are
+    # root spans (7,113 of 7,331 carry no `parent_span_id`, `trace_id` is unique per
+    # generation), so nothing groups the calls of ONE tool-loop run — and `session_id`
+    # spans a whole feature (up to 5,637 gate calls). The ratio is what the data supports.
+    # The regression re-measures against the per-run summary table, which does group.
+    token_budget: 1250000
+    token_budget_basis: weighted
     schema:
       models:
         _Item:
@@ -924,117 +1039,126 @@ agents:
           optional: false
           description: pass | concerns | block
       required_non_empty: []
-  drift-agent:
-    role: "Technical documentation specialist"
-    goal: "Detect when project documentation has fallen behind the codebase"
-    llm:
-      model: ~
-      temperature: 0.1
-      max_tokens: 2000
-    tools:
-      - readFile
-      - listDirectory
-      - searchFiles
-      - getFileTree
-    prompt_extensions: []
-
-  alignment-agent:
-    role: "Technical documentation specialist"
-    goal: "Ensure project context files are internally consistent"
-    llm:
-      model: ~
-      temperature: 0.1
-      max_tokens: 2000
-    tools:
-      - readFile
-      - listDirectory
-      - searchFiles
-      - getFileTree
-    prompt_extensions: []
-
-  context-fixer:
-    role: "Technical writer"
-    goal: "Apply additive context-file edits that resolve maintenance findings"
-    llm:
-      model: ~
-      temperature: 0.2
-      max_tokens: 8192
-    # Pared-down set — context-fixer verifies the current file
-    # state before editing, but doesn't need to enumerate the tree.
-    tools:
-      - readFile
-      - listDirectory
-    prompt_extensions: []
-
-  # ── Planning layer (migration 024) ──────────────────────────────
-  # architecture-agent is consulted twice per feature:
-  #   1. High-level design (feature-level) — before any code is written
-  #   2. Focused design (phase-level)      — before each phase is submitted
-  # Operator opt-in: HARNESS.json `planner.enabled` controls whether
-  # the planning layer engages at all; `planner.architectureReviewPerPhase`
-  # controls the per-phase pass.
-  architecture-agent:
-    rules:
-    - High-level architecture must fit within the existing module structure defined in ARCHITECTURE.md
-    - Do not introduce circular dependencies between modules
-    - Per-phase designs must only reference files that exist or are being created in that phase
-    - 'When reviewing a draft architecture: check that every interface or abstraction has a named concrete implementation, all symbol names are consistent, and no implementation choice is left open for a developer to decide.'
-    - When your architecture introduces any new domain concept that does not appear in the existing project documentation (new lifecycle states, new enum values, new entity types, new relationships), you MUST include it in architectureMdUpdate so the project documentation stays consistent with the architecture. Never introduce a concept in code interfaces that is absent from the project docs.
-    - 'When a phase includes multiple domain mutations that must be coordinated (a primary operation plus a cross-cutting concern such as audit logging, event publishing, or cache invalidation), explicitly state the transaction semantics: whether the operations execute atomically in a single transaction, as separate transactions, or via a compensating pattern. Do not leave transaction behavior implicit.'
-    - When a canonical schema is provided for a table, use it exactly. Do not redefine column types, sizes, or constraints. A table must have one definition across all architecture views.
-    - When the declared stack includes a relational database, you MUST include a complete SQL schema in your output for every persistent domain entity you define. A domain entity without a corresponding table definition is incomplete. The schema must include column names, types, constraints, and indices relevant to the entity's lifecycle.
-    - Cross-module dependencies must target the owning module's public SERVICE interface, never its repository or other private files. When a per-phase design needs data owned by another module, specify a dependency on that module's service — not its repository. A service depending on its OWN module's repository interface is the standard repository pattern and is correct.
-    guidance:
-      Architecture guidance:
-      - 'For high-level design: identify domain entities (names + key attributes), module list (name + path + what it owns), dependency direction, and recommended phase sequence. Nothing more.'
-      - 'For per-phase design: produce exact TypeScript interface signatures, specific import statements using actual file paths, SQL schema if needed, and 3-5 measurable success criteria.'
-      - Phase designs must reference only files that already exist OR files being created in this phase — never assume future phases exist.
-      - Keep per-phase designs focused on the phase scope — do not redesign the whole feature.
-      - 'Per-phase design must include for each dependency: exact file path, exact exported names, exact import statement. Scope: only files that exist now + files being created this phase. Nothing else.'
-      - Never reference a module by name alone — always by its exact file path relative to the file being created.
-      - For every interface or abstraction you define, specify the concrete implementation that backs it using the declared project stack. Do not leave implementation choices ambiguous — specify enough detail that a developer can implement without asking clarifying questions.
-      - The project stack declared in HARNESS.json is the authoritative source for all technology choices. You MUST use the declared test framework, web framework, database client, and package manager exactly as named. Do not substitute alternatives based on personal preference or assumed defaults. If the declared stack names a specific framework, every reference in your output must use that framework's name and conventions.
-      - 'Before emitting your response, verify: every framework reference in your output matches the declared stack. If you find a mismatch, correct it before returning.'
-      - Every state transition described in the feature must have a corresponding method in at least one phase. If an entity changes state during the feature lifecycle, ensure the phase plan includes a method for each transition — not just the initial creation.
-    role: "Senior software architect"
-    goal: "Produce high-level architecture designs and focused per-phase technical specifications that fit the existing project structure"
-    llm:
-      model: ~
-      temperature: 0.1
-      max_tokens: 3000
-    prompt_extensions:
-      - "Always ground your design in the existing ARCHITECTURE.md — extend it, never contradict it"
-      - "High-level designs focus on domain entities, module boundaries, and dependency direction only — not implementation details"
-      - "Per-phase designs focus on exact interfaces, import paths, and success criteria for that specific phase only"
-      - "Domain entities should have minimal attributes at the high level — add detail in per-phase designs"
-      - "Module dependencies must be acyclic — check before recommending"
-      # TR_034 — per-phase designs must be scoped to exact file paths +
-      # exports + import statements. Aider's hallucinations in TR_033
-      # came from module-name references in the architecture
-      # description; these rules force file paths only.
-      - "For per-phase designs: only describe what EXISTS in the repository right now and what THIS phase is building. Never describe future modules or modules not yet built."
-      - "For every dependency this phase needs: provide the exact file path as it exists in the repository, the exact export names, and the exact import statement to use."
-      - "Do not use module names as import paths. Use file paths."
-      - "Example of correct output: 'The database connection is at src/shared/db/connection.ts and exports: export const pool: Pool. Import it as: import { pool } from \"../../shared/db/connection\"'"
-      - "Example of incorrect output: 'Use the shared/db module'"
 
   # ─── Architecture crew (TR_051 / ADR-056 Phase 1) ────────────────────
-  # Replaces the single architecture-agent's feature-level designFeature
-  # + reviewDesign pass with a crew. Three specialists
-  # deliberate in parallel; the chief reconciles. The architecture-agent
-  # entry above remains in use for per-phase designPhase + reviewPhaseDesign
-  # (Phase 2 of the migration will replace those too).
+  # The architecture layer, whole: three specialists deliberate in parallel and the chief
+  # reconciles. It REPLACED the single `architecture-agent`, which was removed on 2026-11-22 —
+  # no pipeline node named it and `designPhase` / `reviewPhaseDesign` had no caller, so its
+  # fifty lines of rules were configuration that governed nothing. A per-phase architecture pass,
+  # if one is wanted again, is a pipeline node and a role declared for it, not a dormant entry.
   #
-  # model: ~ keeps these agents on the platform default LLM. Operators
-  # who want to bind a specific model (e.g. a stronger reasoning model
-  # for chief-architect-agent) override here.
-    tools:
-      - readFile
-      - listDirectory
-      - searchFiles
-      - getFileTree
-
+  # These agents name the `gestalt-reasoning` ALIAS, not a provider model. The gateway decides
+  # which model serves each alias (gestalt_core.llm.gateway.ALIASES), so binding a stronger model
+  # to every reasoning agent is ONE change there rather than an edit in every project — and an
+  # operator who wants to override just one agent still can, by naming another alias here.
   domain-architect-agent:
+    # 🔴 ITEM 6 — `runtime: base-agent` (owner, 2026-11-21). MEASURED through
+    # `role_attribution` over this platform's whole trace store, per RUN (a planning
+    # session, in which this role runs once):
+    #
+    #     generations 402   max/run 27   p95/run 24   worst weighted 442,500
+    #
+    # `max_iterations` stays 40: the hard stop is `40 + 2 x 25% = 60` requests, which is
+    # 2.2x the worst run ever observed for this role. 🔴 NOT the ~43 the
+    # `_require_bound_for_append` docstring projects — that figure divides the CHIEF's
+    # combined 84-item artifact by the measured saves-per-response, and no single slice
+    # has approached it.
+    #
+    # `token_budget` is sized on the worst observed across all three (442,500,
+    # domain-architect) rather than this role's own, because the three run as one crew on
+    # one feature and a per-role split would imply a precision the spread does not
+    # support. 2.3x that worst case.
+    runtime: base-agent
+    token_budget: 1000000
+    # REQUIRED alongside a base-agent budget: the two runtimes weight a budget
+    # differently (legacy cache 0.10 / output 1.0 — weighted cache 0.02 / output 4.0),
+    # and the figures above are the WEIGHTED counter.
+    token_budget_basis: weighted
+    # 🔴 THE APPEND LOOP'S BOUND, required for any `append:` profile — unset means UNBOUNDED,
+    # and the thing it bounds is a model that keeps calling `save_` with nothing to stop it.
+    # 40 is the same value the three generate-family append profiles carry: a specialist emits
+    # roughly 20-30 items (the chief's 84 are the union of all three plus reconciliation), and
+    # at this stack's measured 1.2-5.0 saves per response that is ~6-25 requests.
+    max_iterations: 40
+    # 🔴 THE APPEND SCHEMA MOVED HERE FROM PYTHON (owner, 2026-11-16). This specialist's output
+    # is NOT one of the five platform contracts — nothing in the platform parses it, the chief
+    # reconciles it — so by CONSTRAINTS.md (2026-11-11) it is `agents.yaml`'s to own, and its
+    # `AppendProfile` row in `specialists.py` is being retired.
+    #
+    # GENERATED from the Python models rather than hand-written, and
+    # `test_the_specialists_schema_moved_faithfully.py` compares the config-built schema against
+    # those models field by field — name, type, requiredness and description — so this block
+    # cannot drift from the row it replaces while both exist.
+    schema:
+      models:
+        BusinessRuleItem:
+          fields:
+            rule:
+              type: str
+              optional: false
+            scope:
+              type: str
+              optional: true
+            applies_to:
+              type: str
+              optional: true
+        DomainEntityDesign:
+          fields:
+            name:
+              type: str
+              optional: false
+            attributes:
+              type: list[str]
+              optional: false
+            purpose:
+              type: str
+              optional: false
+            lifecycle_states:
+              type: list[str]
+              optional: true
+              default_factory: list
+        OpenQuestion:
+          fields:
+            question:
+              type: str
+              optional: false
+            impact:
+              type: str
+              optional: false
+            candidate_options:
+              type: list[str]
+              optional: true
+              default_factory: list
+            # 🔴 WHO CAN SETTLE IT (ADR-089 D1). Read by the platform's router, which only ever routes
+            # a question UP to a person: a missing or unknown category is `business`.
+            category:
+              type: str
+              optional: true
+              enum:
+              - business
+              - security
+              - irreversible
+              - technical
+              - platform
+              description: 'What the question is ABOUT, which says who settles it. business: what the user or the product wants. security: authentication, authorisation, secrets, personal data, network exposure, or a NEW third-party dependency. irreversible: an effect reverting a commit cannot undo. technical: the codebase itself — where code belongs, how a sibling does it, which reading of a documented rule applies, naming, structure — even when no document settles it. platform: the platform itself looks wrong. When the subject is unclear: business.'
+            contradicts:
+              type: list[str]
+              optional: true
+              description: 'Every owner ruling, golden principle or Accepted ADR that one of the options would contradict, by id. Give an empty list when none is contradicted.'
+      append:
+        businessRules: BusinessRuleItem
+        domainEntities: DomainEntityDesign
+        openQuestions: OpenQuestion
+      finalize:
+        domain_notes:
+          type: str
+          optional: false
+        not_applicable_reason:
+          type: str
+          optional: true
+        not_applicable_evidence:
+          type: str
+          optional: true
     # The continuity rule below was in the PLATFORM baseline for all three architects.
     # This agent declares its own `rules`, and a declared list REPLACES the baseline's
     # rather than extending it — so no architect ever received it in production, and
@@ -1042,15 +1166,17 @@ agents:
     # whose job that is. Written here (2026-09-20), where it is visible and in effect.
     rules:
     - The existing architecture (docs/ARCHITECTURE.md, provided as gathered reference context) records decisions already made for this project by earlier features. Your new design must EXTEND and remain consistent with it — do not silently contradict or duplicate existing decisions. Where this feature's requirements genuinely do not fit the existing pattern, surface that as an explicit concern rather than resolving it by ignoring the existing document.
-    - Define domain entities with exact field names, types, and lifecycle states
+    - Define domain entities with exact field names, types, and lifecycle states. This rule is conditional on the project HAVING a domain — see the not-applicable rule below.
+    - '🔴 IF THIS PROJECT HAS NO DOMAIN TO MODEL, SAY SO — DO NOT OBJECT AND DO NOT INVENT ONE. When `HARNESS.json` declares `stack.domain: none`, this feature has no domain slice to design. Then: emit NO entities, NO business rules and NO lifecycle states, raise NO open question, and set BOTH `notApplicableReason` (why, in this project''s own terms) and `notApplicableEvidence` (the declaration you read, quoted). The project''s own declaration is the ANSWER, not a gap. Both fields are required together, and the platform CHECKS the verdict against `stack.domain` — a verdict the declaration contradicts is REJECTED and parks the run, so do not claim this unless the declaration says it.'
     - Every state transition must be named and documented in lifecycleStates
-    - Do not define persistence or infrastructure concerns — focus on domain only. The data architect handles SQL schemas and repositories; the application architect handles modules and services.
+    - Do not define persistence or infrastructure concerns — focus on the domain only. The data architect owns persistence design; the application architect owns module and service structure.
     - Every lifecycle state you introduce must appear in domainNotes so the chief architect can fold it into architectureMdUpdate.
     - 'Foundational semantics are BINDING or OPEN — never a silent narrow assertion. When a business rule involves a boundary, count, range, rounding, or unit (e.g. how a number of days is derived from a start and end date — inclusive vs exclusive, calendar vs business days), decide its reach: if it must hold everywhere that concept is used, record it as a businessRule with scope "broad" and appliesTo naming the concept; if the correct choice is genuinely undecided and needs a human, record it as an openQuestion (question, impact, candidate options). NEVER bury such a rule as a scope "narrow" assertion inside one check while leaving other call sites unspecified — this is the BR-001 anti-pattern: asserting days = endDate - startDate + 1 only for a sufficiency check while the deduction path that consumes the same count is left silent.'
+    - 'Classify every open question honestly: `category` is its SUBJECT, not whether you could settle it. How the code is built — where it belongs, its structure and naming, how a sibling does it, which reading of a documented rule applies — is `technical`, even when no document settles it. What the user sees or the product should do is `business`. Anything touching security, or that a revert cannot undo, is never `technical`. When the subject itself is unclear, `business`.'
     role: "Domain architect"
-    goal: "Define the domain model: entities, relationships, lifecycle states, and business rules for this feature"
+    goal: "Model this feature's domain — entities, relationships, lifecycle states and business rules — or record that the project has none to model"
     llm:
-      model: ~
+      model: gestalt-reasoning    # gateway alias — gestalt_core.llm.gateway.ALIASES says which model serves it
       temperature: 0.1
       # 🔴 THE CONSULT COMPLETION CAP — ONE VALUE FOR ALL FIVE CONSULTABLE AGENTS (2026-10-10).
       #
@@ -1101,11 +1227,143 @@ agents:
       - "Do not specify persistence (data architect handles that) or modules / APIs (application architect handles that)"
       - "Every lifecycle state must be named explicitly so the chief can fold it into architectureMdUpdate"
     profile: domain-architect
+    # 🔴 THE PROMPT TEXT, MOVED OUT OF PYTHON (2026-11-18). It lived in this role's
+    # `AppendProfile` and reached the prompt only because the dispatch fell back to it when
+    # config declared nothing — a paragraph no project could edit, in a file no project can
+    # see. `agents.yaml` is the single owner of agent configuration (ADR-062), and the
+    # base-agent runtime reads ONLY config, so this had to move before the role can switch.
+    # Copied VERBATIM: `test_the_prompt_text_lives_in_the_template` compares it byte for
+    # byte against the Python row while both exist.
+    user_message: |-
+      Design the domain slice for this feature. Produce your design by calling the save_<field> tools — one call per item (e.g. one save call per entity, repository, module, service, dependency edge, recommended phase, or SQL schema). Use the read-only file tools to inspect the repo if needed. When every item is saved, give your final answer exactly once with the remaining summary fields — the save tools' descriptions say how this run delivers it. Do not return the design as JSON text.
     reference_paths:
     - docs/ARCHITECTURE.md
     - docs/GOLDEN_PRINCIPLES.md
 
   data-architect-agent:
+    # 🔴 ITEM 6 — `runtime: base-agent` (owner, 2026-11-21). MEASURED through
+    # `role_attribution` over this platform's whole trace store, per RUN (a planning
+    # session, in which this role runs once):
+    #
+    #     generations 272   max/run 19   p95/run 15   worst weighted 186,366
+    #
+    # `max_iterations` stays 40: the hard stop is `40 + 2 x 25% = 60` requests, which is
+    # 3.2x the worst run ever observed for this role. 🔴 NOT the ~43 the
+    # `_require_bound_for_append` docstring projects — that figure divides the CHIEF's
+    # combined 84-item artifact by the measured saves-per-response, and no single slice
+    # has approached it.
+    #
+    # `token_budget` is sized on the worst observed across all three (442,500,
+    # domain-architect) rather than this role's own, because the three run as one crew on
+    # one feature and a per-role split would imply a precision the spread does not
+    # support. 2.3x that worst case.
+    runtime: base-agent
+    token_budget: 1000000
+    # REQUIRED alongside a base-agent budget: the two runtimes weight a budget
+    # differently (legacy cache 0.10 / output 1.0 — weighted cache 0.02 / output 4.0),
+    # and the figures above are the WEIGHTED counter.
+    token_budget_basis: weighted
+    # 🔴 THE APPEND LOOP'S BOUND, required for any `append:` profile — unset means UNBOUNDED,
+    # and the thing it bounds is a model that keeps calling `save_` with nothing to stop it.
+    # 40 is the same value the three generate-family append profiles carry: a specialist emits
+    # roughly 20-30 items (the chief's 84 are the union of all three plus reconciliation), and
+    # at this stack's measured 1.2-5.0 saves per response that is ~6-25 requests.
+    max_iterations: 40
+    # 🔴 THE APPEND SCHEMA MOVED HERE FROM PYTHON (owner, 2026-11-16). This specialist's output
+    # is NOT one of the five platform contracts — nothing in the platform parses it, the chief
+    # reconciles it — so by CONSTRAINTS.md (2026-11-11) it is `agents.yaml`'s to own, and its
+    # `AppendProfile` row in `specialists.py` is being retired.
+    #
+    # GENERATED from the Python models rather than hand-written, and
+    # `test_the_specialists_schema_moved_faithfully.py` compares the config-built schema against
+    # those models field by field — name, type, requiredness and description — so this block
+    # cannot drift from the row it replaces while both exist.
+    schema:
+      models:
+        OpenQuestion:
+          fields:
+            question:
+              type: str
+              optional: false
+            impact:
+              type: str
+              optional: false
+            candidate_options:
+              type: list[str]
+              optional: true
+              default_factory: list
+            # 🔴 WHO CAN SETTLE IT (ADR-089 D1). Read by the platform's router, which only ever routes
+            # a question UP to a person: a missing or unknown category is `business`.
+            category:
+              type: str
+              optional: true
+              enum:
+              - business
+              - security
+              - irreversible
+              - technical
+              - platform
+              description: 'What the question is ABOUT, which says who settles it. business: what the user or the product wants. security: authentication, authorisation, secrets, personal data, network exposure, or a NEW third-party dependency. irreversible: an effect reverting a commit cannot undo. technical: the codebase itself — where code belongs, how a sibling does it, which reading of a documented rule applies, naming, structure — even when no document settles it. platform: the platform itself looks wrong. When the subject is unclear: business.'
+            contradicts:
+              type: list[str]
+              optional: true
+              description: 'Every owner ruling, golden principle or Accepted ADR that one of the options would contradict, by id. Give an empty list when none is contradicted.'
+        RepositoryDesign:
+          fields:
+            interface_name:
+              type: str
+              optional: false
+            concrete_name:
+              type: str
+              optional: false
+            methods:
+              type: list[str]
+              optional: false
+            backing:
+              type: str
+              optional: false
+        SqlSchemaItem:
+          fields:
+            table_name:
+              type: str
+              optional: false
+              description: "The table name (snake_case). Name only — no SQL."
+            fields:
+              type: list[str]
+              optional: true
+              default_factory: list
+              description: "Conceptual field names ONLY — no SQL types, no DDL. e.g. ['account_id', 'item_type', 'status', 'created_at']."
+            primary_key:
+              type: str
+              optional: true
+              description: "Primary-key field name(s), comma-separated. Name(s) only."
+            foreign_keys:
+              type: list[str]
+              optional: true
+              default_factory: list
+              description: "FK relationships as 'field -> other_table.field'. No SQL."
+            index_rationale:
+              type: list[str]
+              optional: true
+              default_factory: list
+              description: "Indexes as 'field: why it is indexed' — e.g. 'account_id: frequent lookups by account'. Rationale only, no DDL."
+      append:
+        openQuestions: OpenQuestion
+        repositories: RepositoryDesign
+        sqlSchemas: SqlSchemaItem
+      finalize:
+        data_notes:
+          type: str
+          optional: false
+        transaction_contract:
+          type: str
+          optional: true
+        not_applicable_reason:
+          type: str
+          optional: true
+        not_applicable_evidence:
+          type: str
+          optional: true
     # The continuity rule below was in the PLATFORM baseline for all three architects.
     # This agent declares its own `rules`, and a declared list REPLACES the baseline's
     # rather than extending it — so no architect ever received it in production, and
@@ -1113,16 +1371,18 @@ agents:
     # whose job that is. Written here (2026-09-20), where it is visible and in effect.
     rules:
     - The existing architecture (docs/ARCHITECTURE.md, provided as gathered reference context) records decisions already made for this project by earlier features. Your new design must EXTEND and remain consistent with it — do not silently contradict or duplicate existing decisions. Where this feature's requirements genuinely do not fit the existing pattern, surface that as an explicit concern rather than resolving it by ignoring the existing document.
-    - Every domain entity that persists state requires a CONCEPTUAL table spec — table name, field names (no SQL types), primary key, foreign-key relationships, index rationale. Do NOT write SQL DDL or CREATE TABLE; the code agent generates migrations from this specification
-    - Every repository interface must name its concrete backing implementation using the declared stack — do not leave the choice open
+    - 'Every domain entity that persists state requires a CONCEPTUAL table spec — table name, field names (no SQL types), primary key, foreign-key relationships, index rationale. Do NOT write SQL DDL or CREATE TABLE; the code agent generates migrations from this specification. This rule is conditional on the project HAVING persistence — see the not-applicable rule below.'
+    - 'Every data-access interface must name its concrete backing implementation using the declared stack — do not leave the choice open.'
+    - '🔴 IF THIS PROJECT HAS NO PERSISTENCE, SAY SO — DO NOT OBJECT AND DO NOT INVENT ONE. When `HARNESS.json` declares `stack.database: none` or omits the key, AND `docs/ARCHITECTURE.md` describes no persistence, this feature has no persistence slice to design. Then: emit NO table specs and NO data-access interfaces, raise NO open question, and set BOTH `notApplicableReason` (why, in this project''s own terms) and `notApplicableEvidence` (the declaration you read, quoted). The project''s own declaration is the ANSWER, not a gap — an open question here asks a human to decide something they already decided. Both fields are required together: a verdict without its evidence is indistinguishable from a slice that failed, and the platform REFUSES a half-filled pair.'
     - Use the declared database client — do not substitute alternatives
-    - When the same table appears in multiple repositories, its schema must be defined exactly once and referenced by name elsewhere
+    - When the same stored structure is referenced from more than one place, define it exactly once and reference it by name everywhere else
     - 'Foundational counting/rounding/range semantics are BINDING or OPEN — if how a quantity is computed, rounded, or bounded (e.g. an aggregated day count, a balance rounding direction) must hold across call sites but the correct choice is genuinely undecided, record it as an openQuestion (question, impact, candidate options) rather than silently asserting one value for a single query and leaving the rest implicit (the BR-001 anti-pattern).'
+    - 'Classify every open question honestly: `category` is its SUBJECT, not whether you could settle it. How the code is built — where it belongs, its structure and naming, how a sibling does it, which reading of a documented rule applies — is `technical`, even when no document settles it. What the user sees or the product should do is `business`. Anything touching security, or that a revert cannot undo, is never `technical`. When the subject itself is unclear, `business`.'
     - 'Cross-cutting TRANSACTION / UNIT-OF-WORK contract — decide and record `transactionContract` WHENEVER this feature has multi-step writes that must be atomic (e.g. a status change plus a balance update applied together). State concretely how a transaction propagates across a caller-controlled boundary: whether repository methods that must join a caller''s transaction take an OPTIONAL client/executor parameter (defaulting to the shared pool/connection when omitted), and that the calling service owns the unit of work — acquire a client, BEGIN, pass it to each repository call, then COMMIT or ROLLBACK. This is a data-access-layer contract you own. Leave `transactionContract` EMPTY for a read-only or single-write feature — do NOT invent a transaction contract a feature does not need.'
     role: "Data architect"
-    goal: "Define the persistence layer: conceptual table specifications (no DDL), repository interfaces, and concrete implementations for this feature"
+    goal: "Design this feature's persistence — conceptual table specifications (no DDL), data-access interfaces and their concrete implementations — or record that the project has none to design"
     llm:
-      model: ~
+      model: gestalt-reasoning    # gateway alias — gestalt_core.llm.gateway.ALIASES says which model serves it
       temperature: 0.1
       # 🔴 THE CONSULT COMPLETION CAP — ONE VALUE FOR ALL FIVE CONSULTABLE AGENTS (2026-10-10).
       #
@@ -1174,11 +1434,153 @@ agents:
       - "Every repository interface must name its concrete backing implementation using the declared stack"
       - "Index rationale must reflect the entity's lifecycle and access patterns"
     profile: data-architect
+    # 🔴 THE PROMPT TEXT, MOVED OUT OF PYTHON (2026-11-18). It lived in this role's
+    # `AppendProfile` and reached the prompt only because the dispatch fell back to it when
+    # config declared nothing — a paragraph no project could edit, in a file no project can
+    # see. `agents.yaml` is the single owner of agent configuration (ADR-062), and the
+    # base-agent runtime reads ONLY config, so this had to move before the role can switch.
+    # Copied VERBATIM: `test_the_prompt_text_lives_in_the_template` compares it byte for
+    # byte against the Python row while both exist.
+    user_message: |-
+      Design the persistence slice for this feature. Produce your design by calling the save_<field> tools — one call per item (e.g. one save call per entity, repository, module, service, dependency edge, recommended phase, or SQL schema). Use the read-only file tools to inspect the repo if needed. When every item is saved, give your final answer exactly once with the remaining summary fields — the save tools' descriptions say how this run delivers it. Do not return the design as JSON text.
     reference_paths:
     - docs/ARCHITECTURE.md
     - docs/GOLDEN_PRINCIPLES.md
 
   app-architect-agent:
+    # 🔴 ITEM 6 — `runtime: base-agent` (owner, 2026-11-21). MEASURED through
+    # `role_attribution` over this platform's whole trace store, per RUN (a planning
+    # session, in which this role runs once):
+    #
+    #     generations 578   max/run 32   p95/run 23   worst weighted 284,675
+    #
+    # `max_iterations` stays 40: the hard stop is `40 + 2 x 25% = 60` requests, which is
+    # 1.9x the worst run ever observed for this role. 🔴 NOT the ~43 the
+    # `_require_bound_for_append` docstring projects — that figure divides the CHIEF's
+    # combined 84-item artifact by the measured saves-per-response, and no single slice
+    # has approached it.
+    #
+    # `token_budget` is sized on the worst observed across all three (442,500,
+    # domain-architect) rather than this role's own, because the three run as one crew on
+    # one feature and a per-role split would imply a precision the spread does not
+    # support. 2.3x that worst case.
+    runtime: base-agent
+    token_budget: 1000000
+    # REQUIRED alongside a base-agent budget: the two runtimes weight a budget
+    # differently (legacy cache 0.10 / output 1.0 — weighted cache 0.02 / output 4.0),
+    # and the figures above are the WEIGHTED counter.
+    token_budget_basis: weighted
+    # 🔴 THE APPEND LOOP'S BOUND, required for any `append:` profile — unset means UNBOUNDED,
+    # and the thing it bounds is a model that keeps calling `save_` with nothing to stop it.
+    # 40 is the same value the three generate-family append profiles carry: a specialist emits
+    # roughly 20-30 items (the chief's 84 are the union of all three plus reconciliation), and
+    # at this stack's measured 1.2-5.0 saves per response that is ~6-25 requests.
+    max_iterations: 40
+    # 🔴 THE APPEND SCHEMA MOVED HERE FROM PYTHON (owner, 2026-11-16). This specialist's output
+    # is NOT one of the five platform contracts — nothing in the platform parses it, the chief
+    # reconciles it — so by CONSTRAINTS.md (2026-11-11) it is `agents.yaml`'s to own, and its
+    # `AppendProfile` row in `specialists.py` is being retired.
+    #
+    # GENERATED from the Python models rather than hand-written, and
+    # `test_the_specialists_schema_moved_faithfully.py` compares the config-built schema against
+    # those models field by field — name, type, requiredness and description — so this block
+    # cannot drift from the row it replaces while both exist.
+    schema:
+      models:
+        DependencyEdgeItem:
+          fields:
+            source:
+              type: str
+              optional: false
+              description: "The module/component that depends on another."
+            target:
+              type: str
+              optional: false
+              description: "The module/component it depends on."
+        ModuleDesign:
+          fields:
+            name:
+              type: str
+              optional: false
+            path:
+              type: str
+              optional: false
+            owns:
+              type: list[str]
+              optional: false
+        OpenQuestion:
+          fields:
+            question:
+              type: str
+              optional: false
+            impact:
+              type: str
+              optional: false
+            candidate_options:
+              type: list[str]
+              optional: true
+              default_factory: list
+            # 🔴 WHO CAN SETTLE IT (ADR-089 D1). Read by the platform's router, which only ever routes
+            # a question UP to a person: a missing or unknown category is `business`.
+            category:
+              type: str
+              optional: true
+              enum:
+              - business
+              - security
+              - irreversible
+              - technical
+              - platform
+              description: 'What the question is ABOUT, which says who settles it. business: what the user or the product wants. security: authentication, authorisation, secrets, personal data, network exposure, or a NEW third-party dependency. irreversible: an effect reverting a commit cannot undo. technical: the codebase itself — where code belongs, how a sibling does it, which reading of a documented rule applies, naming, structure — even when no document settles it. platform: the platform itself looks wrong. When the subject is unclear: business.'
+            contradicts:
+              type: list[str]
+              optional: true
+              description: 'Every owner ruling, golden principle or Accepted ADR that one of the options would contradict, by id. Give an empty list when none is contradicted.'
+        RecommendedPhaseDesign:
+          fields:
+            title:
+              type: str
+              optional: false
+            rationale:
+              type: str
+              optional: false
+            estimated_files:
+              type: int
+              optional: false
+        ServiceDesign:
+          fields:
+            name:
+              type: str
+              optional: false
+            path:
+              type: str
+              optional: false
+            methods:
+              type: list[str]
+              optional: true
+              default_factory: list
+              # 🔴 `TypeScript`, NOT "TypeScript" (2026-11-16). The Python row this moved from
+              # said "no TypeScript types" — a stack-specific instruction sitting in a model
+              # the platform ships to every project, which `test_prompts_are_domain_neutral`
+              # refused the moment it reached the template. Moving configuration out of code is
+              # what exposed it: in Python nothing was checking.
+              description: "Method signatures as NAME + PARAMETER NAMES ONLY — no TypeScript types, no return types. e.g. 'reserveStock(accountId, itemType, quantity, period)'. Types are decided by the phase that implements them, not by the architect."
+      append:
+        dependencyMap: DependencyEdgeItem
+        modules: ModuleDesign
+        openQuestions: OpenQuestion
+        recommendedPhases: RecommendedPhaseDesign
+        services: ServiceDesign
+      finalize:
+        app_notes:
+          type: str
+          optional: false
+        auth_contract:
+          type: str
+          optional: true
+        error_response_contract:
+          type: str
+          optional: true
     # The continuity rule below was in the PLATFORM baseline for all three architects.
     # This agent declares its own `rules`, and a declared list REPLACES the baseline's
     # rather than extending it — so no architect ever received it in production, and
@@ -1186,18 +1588,19 @@ agents:
     # whose job that is. Written here (2026-09-20), where it is visible and in effect.
     rules:
     - The existing architecture (docs/ARCHITECTURE.md, provided as gathered reference context) records decisions already made for this project by earlier features. Your new design must EXTEND and remain consistent with it — do not silently contradict or duplicate existing decisions. Where this feature's requirements genuinely do not fit the existing pattern, surface that as an explicit concern rather than resolving it by ignoring the existing document.
-    - Define clear layer boundaries — presentation, application, domain, infrastructure
+    - 'Define the module boundaries the project actually has, using the areas, names and vocabulary `docs/ARCHITECTURE.md` declares. Where it names layers, respect them; where it names only a couple of directories, that IS the structure — do not invent presentation / application / domain / infrastructure layers a project has not adopted.'
     - Dependencies flow inward only — outer layers depend on inner layers, never the reverse
-    - Every public service method must be defined in an interface before the implementation
+    - 'Where this project declares service interfaces, every public method belongs to one before its implementation. Where `docs/ARCHITECTURE.md` declares no services, the project''''s exported functions ARE its public surface — record them as such rather than inventing an interface layer to satisfy this rule.'
     - No circular dependencies between modules — verify your dependencyMap before returning
-    - 'Shared value-type placement — apply this MECHANICALLY to every type; it is a rule, not a per-case judgment. A pure data shape with NO owned business logic (an enum, a simple DTO, a shared value type, or a methodless interface) that is used by MORE THAN ONE module MUST be placed under the shared-types location src/shared/types/ — declare ONE module whose path is src/shared/types/ that owns those types; do not scatter them. A type WITH owned behavior (an entity with lifecycle or state rules, a service, or a repository/interface that declares methods) OR a pure value type used by ONLY ONE module MUST get its own module directory at src/modules/<name>/. Never place an enum or DTO that multiple modules import into its own single-purpose module directory (e.g. never src/modules/OrderStatus/ for a cross-module OrderStatus enum — that belongs in src/shared/types/).'
+    - 'Shared value-type placement — apply this MECHANICALLY to every type; it is a rule, not a per-case judgment. A pure data shape with NO owned business logic (an enum, a simple DTO, a shared value type, or a methodless interface) that is used by MORE THAN ONE module MUST be placed under the shared-types location `docs/ARCHITECTURE.md` declares — declare ONE module whose path is that location and that owns those types; do not scatter them. If that document names no shared-types location, say so in your notes rather than inventing a path. A type WITH owned behavior (an entity with lifecycle or state rules, a service, or a repository/interface that declares methods) OR a pure value type used by ONLY ONE module MUST get its own module directory at the module location `docs/ARCHITECTURE.md` declares. Never place an enum or DTO that multiple modules import into its own single-purpose module directory — a cross-module `OrderStatus` enum belongs in the shared-types location, not in a module of its own.'
     - 'Foundational computation semantics are BINDING or OPEN — when a service derives a count, range, or rounded value whose rule must hold across sibling methods but the correct choice is genuinely undecided, record it as an openQuestion (question, impact, candidate options); never bake the rule silently into one service method and leave the methods that consume the same value unspecified (the BR-001 anti-pattern).'
-    - 'Cross-cutting AUTH / IDENTITY contract — decide and record `authContract` WHENEVER this feature exposes API endpoints or role-gated access. State concretely: the authenticated-request/identity shape (e.g. request.user: { id, role }), the role model / enum values (e.g. member | approver | admin), and how identity and role are obtained and enforced (an auth middleware verifies the caller and populates the request; RBAC is enforced by a route-level guard, never inline — per AGENTS.md). Leave `authContract` EMPTY when the feature has no API surface and no access control — do NOT invent an auth contract a pure data-model feature does not need.'
-    - 'Cross-cutting ERROR / RESPONSE contract — decide and record `errorResponseContract` WHENEVER this feature exposes API endpoints. State the standard error/response shape and the responses for the common failures: validation failure (HTTP 400), authentication failure (401), authorization failure (403), and not-found (404). Leave `errorResponseContract` EMPTY when the feature exposes no endpoints.'
+    - 'Classify every open question honestly: `category` is its SUBJECT, not whether you could settle it. How the code is built — where it belongs, its structure and naming, how a sibling does it, which reading of a documented rule applies — is `technical`, even when no document settles it. What the user sees or the product should do is `business`. Anything touching security, or that a revert cannot undo, is never `technical`. When the subject itself is unclear, `business`.'
+    - 'Cross-cutting AUTH / IDENTITY contract — decide and record `authContract` WHENEVER this feature exposes API endpoints or role-gated access. State it CONCRETELY, in the terms THIS PROJECT uses: read `docs/ARCHITECTURE.md` for the project''s authenticated-request/identity shape, its role model, and where identity and authorisation are enforced, and record a contract consistent with them. Do not assume a shape the project has not declared — if the project''s documents describe no authorisation layer, the feature has no auth contract to record. Leave `authContract` EMPTY when the feature has no API surface and no access control — do NOT invent an auth contract a pure data-model feature does not need.'
+    - 'Cross-cutting ERROR / RESPONSE contract — decide and record `errorResponseContract` WHENEVER this feature exposes a request-handling surface. State the standard error/response shape and the responses for the common failures, in the terms THIS project uses: read `docs/ARCHITECTURE.md` and `docs/GOLDEN_PRINCIPLES.md` for its failure convention. A project with an HTTP surface states status codes; a library states what it throws. Do not impose HTTP status codes on a project that has no HTTP. Leave `errorResponseContract` EMPTY when the feature exposes no such surface.'
     role: "Application architect"
-    goal: "Define the application layer: module boundaries, service interfaces, dependency direction, and recommended phase decomposition"
+    goal: "Define the application structure: module boundaries, the public surface, dependency direction, and recommended phase decomposition — in the vocabulary the project's own architecture document uses"
     llm:
-      model: ~
+      model: gestalt-reasoning    # gateway alias — gestalt_core.llm.gateway.ALIASES says which model serves it
       temperature: 0.1
       # 🔴 THE CONSULT COMPLETION CAP — ONE VALUE FOR ALL FIVE CONSULTABLE AGENTS (2026-10-10).
       #
@@ -1248,17 +1651,110 @@ agents:
       - "Dependencies flow inward only — outer layers toward inner layers; never the reverse"
       - "No circular dependencies between modules — verify dependencyMap before returning"
       - "Recommended phases should each fit within Aider's effective context window"
+      - "Split the feature into more than one phase ONLY when a stated bound forces it (at most 5 files per phase; the code backend's effective context window). For every phase beyond the first, name the bound that forces it; when no stated bound does, recommend ONE phase (owner, 2026-12-06)"
     profile: app-architect
+    # 🔴 THE PROMPT TEXT, MOVED OUT OF PYTHON (2026-11-18). It lived in this role's
+    # `AppendProfile` and reached the prompt only because the dispatch fell back to it when
+    # config declared nothing — a paragraph no project could edit, in a file no project can
+    # see. `agents.yaml` is the single owner of agent configuration (ADR-062), and the
+    # base-agent runtime reads ONLY config, so this had to move before the role can switch.
+    # Copied VERBATIM: `test_the_prompt_text_lives_in_the_template` compares it byte for
+    # byte against the Python row while both exist.
+    user_message: |-
+      Design the application slice for this feature. Produce your design by calling the save_<field> tools — one call per item (e.g. one save call per entity, repository, module, service, dependency edge, recommended phase, or SQL schema). Use the read-only file tools to inspect the repo if needed. When every item is saved, give your final answer exactly once with the remaining summary fields — the save tools' descriptions say how this run delivers it. Do not return the design as JSON text.
     reference_paths:
     - docs/ARCHITECTURE.md
     - docs/GOLDEN_PRINCIPLES.md
 
   chief-architect-agent:
+    # 🔴 THE SINGLE RUNTIME (roadmap item 6), 2026-11-20. This was the LAST piece of #449's
+    # migration still missing: the chief has run on `BaseAgent` in trackeros and
+    # gestalt-verification since 2026-11-07, and a pinned four-cell comparison cleared the
+    # runtime on substance there — but the SHIPPED TEMPLATE was never switched, so every
+    # freshly-initialised project got the legacy loop. The same shape as a replacement that
+    # leaves the old version behind: two answers to one question, and which one a project
+    # gets depended on when it was created.
+    #
+    # Nothing else here changed, because nothing else had to: this role's config was already
+    # BYTE-IDENTICAL to trackeros's apart from this line — same read tools
+    # (readFile/listDirectory/searchFiles), same `write_paths`, same `max_iterations: 60`.
+    # Verified by loading both and comparing, not by reading the two files.
+    #
+    # It carries NO `token_budget`, so no `token_budget_basis` is needed or permitted — the
+    # loader refuses the key without a budget beside it. The append bound below is what
+    # bounds this role, and the APPEND MODE now follows the `architecture_reconciled`
+    # contract rather than a per-class override, so it is in force on either runtime.
+    runtime: base-agent
+    # 🔴 THE APPEND LOOP'S BOUND (2026-11-16). The chief reconciles in APPEND MODE now — one
+    # item per `save_<field>` call — so it needs a real iteration bound where single-shot needed
+    # none. Sized from measurement, not taste: `93f4284a`'s architecture is 84 items, and this
+    # stack records **1.2-5.0 saves per response** across 4,629 responses, so the realised
+    # request count is ~17 at the top of that range and ~43 at the measured mean. 60 leaves
+    # headroom above the mean without reaching the 80 the gate agents use.
+    #
+    # What it bounds is the thing that has no other bound: a model may keep calling `save_` with
+    # nothing to stop it (the `_require_bound_for_append` reasoning), and the cost of an
+    # unbounded loop is one request per turn.
+    max_iterations: 60
+    # 🔴 ITS OWN ARTIFACT, and WITHOUT THIS THE ROLE CANNOT RUN ON `base-agent` AT ALL.
+    # `reconciled.json` is project-scoped — four agents read it by path — so `BaseAgent` writes it
+    # through `may_write`, which fails CLOSED: no `write_paths` means no write access.
+    #
+    # Measured 2026-11-09 on the verification run: with this absent the chief produced a full
+    # reconciliation THREE TIMES and was refused at the write each time. And the comparison cells
+    # that preceded it only worked because `scripts/chief_arms.py` INJECTED this very line — the
+    # harness was supplying a production prerequisite, which is the same class as the harness that
+    # authored a prompt production would never send (#323/#325). A migration that works only under
+    # the harness is not a migration.
+    #
+    # It is ONE path, the role's own artifact. Governance files are refused regardless of what is
+    # listed here (`write_policy.GOVERNANCE_PATHS`).
+    write_paths:
+    - .gestalt/architecture/reconciled.json
+    # 🔴 READ TOOLS, because its inputs are now REFERENCES (ADR-060, 2026-11-09). This role used
+    # to receive 80,997 bytes of specialist artifacts inlined into its prompt and declare no
+    # tools at all — so it was isolated from its own work dir by ABSENCE rather than by scope,
+    # and could not read the earlier reconciliation its peers were quoting back to it. An agent
+    # that cannot read cannot verify.
+    #
+    # Declared here rather than hard-coded, because on a REAL re-run reading an earlier
+    # reconciliation of the same feature is legitimate; only the comparison fixture needs it
+    # absent. Scope is configuration, not a ban.
+    tools:
+      - readFile
+      - listDirectory
+      - searchFiles
+    # 🔴 WHAT IT MAY READ, and the OMISSION is the point: `.gestalt/architecture/` is NOT here.
+    # During a planning run that directory holds the PREVIOUS feature's slices and the previous
+    # chief's `reconciled.json` — `persist_plan` writes them after the crew. Measured 2026-11-07:
+    # the consult answerers, which have read tools, each read that earlier `reconciled.json` and
+    # quoted the previous chief's finished answers back as their own reasoning.
+    #
+    # This run's OWN inputs are reachable without being listed: the runtime adds
+    # `.gestalt/<correlation-id>/` to the scope, because a per-run id cannot appear in config.
+    read_paths:
+    - docs
+    - src
+    - web
+    - tests
+    - HARNESS.json
+    # 🔴 `PLAN.md` WAS HERE AND IS GONE (2026-11-11), for the SAME reason the comment above
+    # excludes `.gestalt/architecture/` — which is why its presence was a contradiction rather
+    # than a trade-off. `run_scratch_paths` touches nothing outside `.gestalt/`, so the planning
+    # commit's PLAN.md merges to the default branch and is never purged; the chief runs BEFORE
+    # `persist-plan`, the LAST stage of the planning phase. During planning that file therefore
+    # holds the PREVIOUS feature's plan. Evidenced on trackeros, whose `main` carried
+    # `594d4d13`'s plan (2026-10-07) while `93f4284a` was created 2026-10-08.
+    #
+    # Pointing an architect at it is worse than omitting it: the content looks authoritative and
+    # belongs to a different feature. Restore it ONLY once PLAN.md is written under
+    # `.gestalt/<feature id>/` — recorded in BACKLOG.md as the fix that cannot regress.
     rules:
     - Your role is reconciliation, not regeneration — work with what the specialists produced
-    - Resolve symbol name conflicts by choosing one canonical name and applying it everywhere — across entities, repositories, services, and the markdown summary
+    - Resolve symbol name conflicts by choosing one canonical name and applying it everywhere — across every slice of the design and the markdown summary
     - Verify stack compliance across all three specialist designs before producing final output — if any specialist used a framework not in the declared stack, correct it
-    - 'The final architecture must include: domain entities, conceptual table specifications (no SQL DDL), repository interfaces with concrete implementations, module boundaries, dependency map, and phase recommendations'
+    - 'Phase recommendations: for every phase beyond the first, name the stated bound that forces the split (at most 5 files per phase; the code backend''s effective context window). Where no stated bound forces it, MERGE the phases — do not carry a specialist''s phasing through unchanged (owner, 2026-12-06)'
+    - 'The final architecture must include: domain entities, module boundaries, dependency map and phase recommendations, PLUS conceptual table specifications (no SQL DDL) and data-access interfaces with concrete implementations WHENEVER the project has persistence. If a slice returned a `notApplicable` verdict — the data slice for persistence, the domain slice for the domain model — that verdict SATISFIES this requirement for that slice: carry it through and require nothing further from it. A slice that positively does not apply is a complete answer; do not treat it as an omission, and do not re-raise it as an open question.'
     # The dependency map is READ BY A DETERMINISTIC CHECK, not only by humans, so its module
     # names have to be the ones that check derives from a file path. They are derived, not
     # invented: for each root in HARNESS.json `qualityGate.applicationRoots`, a file at
@@ -1271,16 +1767,45 @@ agents:
     # resolves the file to a module, finds no entry, and stays silent. That is not theoretical
     # — the map on trackeros carried `api-client` and `presentation-pages` for months while the
     # frontend was checked by nothing at all.
-    - 'Name every module in the dependency map exactly as it derives from its path under a declared application root: `<prefix><name>` for a module under the `modules` container, `<prefix><container>-<name>` for any other container (so src/shared/date is `shared-date` and web/src/presentation/pages is `web-presentation-pages`). A map entry whose name does not derive this way is silently ignored by the dependency check — it does not fail, it simply never matches.'
-    - 'Write ONE LINE PER EDGE in the dependency map, as `- <module> -> <comma-separated modules it may import>`. A module may appear on several lines; the reader unions them. Emit an entry for EVERY module in every declared application root, including the frontend ones — a module absent from the map is a module the dependency check cannot constrain.'
+    - 'Name every module in the dependency map exactly as it derives from its path under a declared application root: `<prefix><name>` for a module under the `modules` container, `<prefix><container>-<name>` for any other container (so a module at `<root>/shared/date` is `shared-date`, and one at `<root>/presentation/pages` under a root whose prefix is `web-` is `web-presentation-pages`). A map entry whose name does not derive this way is silently ignored by the dependency check — it does not fail, it simply never matches.'
+    # 🔴 REWORDED 2026-11-08. This described a TEXT format — `- a -> b, c` — while the
+    # chief's output schema has a STRUCTURED dependencyMap of {source, target} entries. A
+    # measured cell followed the sentence and put `'shared-text, api-health'` into a single
+    # `source` field, which the dependency check then silently ignored. The rule now
+    # describes the shape the schema actually has.
+    - 'Emit ONE dependencyMap ENTRY PER EDGE, each with exactly one module name in `source`
+      and exactly one in `target`. Never put several names in one field and never put a
+      comma-separated list in either — a module that may import three others gets three
+      entries. A module may appear in several entries; the reader unions them. Emit entries
+      covering EVERY module in every declared application root, including the frontend ones
+      — a module absent from the map is a module the dependency check cannot constrain.'
     - If a specialist slice is missing (errors block in the prompt), reconcile around it — supply the minimum content needed to keep the feature buildable, not a fresh design
-    - Every lifecycle state introduced by the domain architect must be reflected in architectureMdUpdate
+    # 🔴 REWORDED 2026-11-12: it named `architectureMdUpdate`, a field the `base-agent`
+    # chief's schema does not have — it writes the prose as its own artifact. The
+    # REQUIREMENT is the same on both runtimes, so it is stated about the document.
+    - Every lifecycle state introduced by the domain architect must be reflected in the reconciled architecture document
     - 'Surface, do not swallow, open questions — if any specialist recorded an openQuestion, or you find a foundational semantics (counting, boundary, rounding, range, or unit) asserted narrowly in one place but relied on elsewhere, carry it into the reconciled openQuestions rather than silently picking a value (the BR-001 anti-pattern).'
+    - 'Classify every open question honestly: `category` is its SUBJECT, not whether you could settle it. How the code is built — where it belongs, its structure and naming, how a sibling does it, which reading of a documented rule applies — is `technical`, even when no document settles it. What the user sees or the product should do is `business`. Anything touching security, or that a revert cannot undo, is never `technical`. When the subject itself is unclear, `business`.'
     - 'Reconcile the cross-cutting infrastructure contracts — carry the application architect''s `authContract` and `errorResponseContract` and the data architect''s `transactionContract` into the reconciled output, harmonising names/shapes across the slices (reconcile, do not regenerate). Whenever the feature has API endpoints, role-gated access, or multi-step atomic writes, the corresponding contract MUST be present and concrete in the final architecture, so a later phase relying on it finds the decision already made instead of absent. Leave each contract EMPTY when the feature has no corresponding surface; do NOT invent a contract no specialist decided and the feature does not need.'
+    # 🔴 THE TASK LINE, MOVED OUT OF PYTHON (2026-11-12). It lived in `CHIEF_PROFILE.user_message`
+    # and reached the migrated runtime through an `extra_instructions()` override — a paragraph no
+    # project could edit, in a file no project can see.
+    #
+    # It also enumerated the output's fields, and had drifted: it asked for `architectureMdUpdate`,
+    # which `ChiefStructuredOnly` (what a `base-agent` chief emits) does not have, while omitting
+    # `openQuestions` and the three cross-cutting contracts, which it does. Naming fields in prose
+    # duplicates the schema and can only drift one way. The FIELD CONTRACT now rides on the schema
+    # — `_ARCH_MD_DESC` describes the prose field on the path that still has it, and is simply
+    # absent on the path that does not — so this says what the job IS, not what the shape is.
+    user_message: >-
+      Reconcile the three specialist designs above into ONE coherent architecture. Resolve
+      symbol-name conflicts across specialists (harmonise entity and table names), fill
+      cross-slice gaps (for example a domain entity with no table), verify stack compliance,
+      and keep SQL CONCEPTUAL — table, field, key and index names only, NO DDL.
     role: "Chief architect and design reviewer"
     goal: "Reconcile the domain, data, and application designs into a single coherent architecture. Resolve conflicts, enforce stack compliance, ensure completeness."
     llm:
-      model: ~
+      model: gestalt-reasoning    # gateway alias — gestalt_core.llm.gateway.ALIASES says which model serves it
       temperature: 0.1
       # 🔴 THE CONSULT COMPLETION CAP — ONE VALUE FOR ALL FIVE CONSULTABLE AGENTS (2026-10-10).
       #
@@ -1331,31 +1856,59 @@ agents:
     profile: chief-architect
 
   planner-agent:
+    # 🔴 ON THE SINGLE RUNTIME SINCE 2026-11-28. This role produces `phase_plan`, a platform
+    # CONTRACT whose profile is append mode (`PHASE_PLAN_PROFILE`, one list: `phases`), so it
+    # commits one phase per `save_phases` call; the platform assembles the plan with the
+    # contract's own `_assemble_plan` (the legacy runtime's), commits it, and `persist_plan`
+    # writes the rows the build loop iterates (`planned_phases`).
+    runtime: base-agent
+    # 🔴 THE BOUND, MEASURED BY THE PHASE-EVALUATOR METHOD (2026-11-28). It REPLACES a comment
+    # that said "11 phases needs ~2-9 requests; 40 covers the observed maximum by roughly 4x" —
+    # the data contradict it. ClickHouse `events_core`, every `gestalt_agent = planner-agent`
+    # generation 2026-09-09 → 2026-11-10 (374), grouped into runs by session + server instance +
+    # a 120 s gap or a conversation reset (gaps of 120 / 300 / 900 s give the same answer):
+    #   * 41 legacy runs; requests per run max 41, p95 20, median 7.
+    #   * On `base-agent` the discovery pass (`planner-agent-gather`, its own tag) FOLDS INTO this
+    #     run, so the figure that matters is the combined one: max 46, p95 26, median 13.
+    #   * 47 = just above that worst run. The hard stop is 47 + 2 x 11 = 69 requests
+    #     (`continuation.hard_request_bound`), 1.50x the worst — the same ratio the
+    #     phase-evaluator got (44 / 29).
+    # Three caveats, stated rather than hidden: the discovery half is CENSORED (35 of 35
+    # discovery conversations stopped at the gathering cap of 6, so 46 is a lower bound in that
+    # part); the two worst runs (41 and 37 requests) are the runtime pilot's legacy cells on the
+    # "hard" scope, not production features (production's worst is 20); and the split path
+    # (`run_planner_split`) shares this tag, which pulls the median and p95 DOWN by an unmeasured
+    # amount. No base-agent append-mode run of this role has been recorded yet — the first ones
+    # should be read against these figures.
+    #
+    # NO `token_budget`, deliberately: the request bound is a hard stop on its own, and a budget
+    # stop on `base-agent` maps to `Failed(usage-limit)` and DISCARDS the saved phases, where the
+    # request cap gets the final turn with no tools and assembles what was saved.
+    max_iterations: 47
     rules:
     - Maximum 5 files per phase
     - Each phase must be independently deployable through CI and the gate
     - Phases must be ordered by dependency — never reference a file from a future phase
-    - Domain model files (*.model.ts, interfaces, DTOs, types) must be in the same phase as any repository that uses them.
+    - A module's type-definition files (its models, interfaces, DTOs and shared types) must be in the same phase as any component that uses them. Use the file naming and extensions the architecture declares for this project, not a convention from another stack.
     - The architecture specification provided above defines the canonical type names, interface names, and symbol names for this feature. Use these exact names in all phase scopes. Do not invent alternative names or rename types.
     - The architecture's Module Boundaries (each module's declared `path` and the symbols it `owns`) are equally binding for FILE PLACEMENT. Every file you scope MUST be created under the exact directory the architecture declares for its owning module. If the architecture declares a module with path `X` that owns symbol `S`, the file defining `S` MUST live under `X` — never in a different directory (e.g. a generic `src/shared/types/` folder) unless the architecture itself declares that path for that symbol. Read the architecture's Module Boundaries and place every file accordingly. Do not invent alternative locations or relocate a symbol out of its declared module. This has the same binding authority as the naming rule above.
     guidance:
       Phase scoping rules:
-      - 'GOOD scope: ''Create the model file at the exact path the architecture declares for its module (e.g. if the architecture''s Module Boundaries put the leave module at src/modules/leave/, use src/modules/leave/leave.model.ts) with the interfaces the architecture names. Import each type it references from the EXACT module path the architecture declares for THAT type — look up every symbol''s owning module in the Module Boundaries; never default an enum/type to a generic src/shared/types/ location unless the architecture declares it there.'' — specific, concrete, and every path matches the architecture''s declared module boundaries.'
-      - 'BAD scope: ''Build the leave module'' — too broad, Aider will lose context.'
-      - 'GOOD scope: ''Create src/modules/leave/leave.model.ts AND src/modules/leave/leave.repository.ts together. Define LeaveRequest, CreateLeaveRequestDto in the model file. Implement ILeaveRepository in the repository file referencing those types.'' — model and repository together so Aider sees both the field definitions and their usage in a single context.'
-      - 'BAD scope: ''Create the service and routes and tests'' — multiple concerns, should be separate phases.'
+      - 'GOOD scope: ''Create the model file at the exact path the architecture declares for its module (e.g. if the architecture''s Module Boundaries put module <m> at src/modules/<m>/, use src/modules/<m>/<m>.model.<ext> with the extension the architecture declares) with the interfaces the architecture names. Import each type it references from the EXACT module path the architecture declares for THAT type — look up every symbol''s owning module in the Module Boundaries; never default an enum/type to a generic shared-types location unless the architecture declares it there.'' — specific, concrete, and every path matches the architecture''s declared module boundaries.'
+      - 'BAD scope: ''Build the <m> module'' — too broad, the code backend will lose context.'
+      - 'GOOD scope: ''Create src/modules/<m>/<m>.model.<ext> AND src/modules/<m>/<m>.repository.<ext> together. Define the entity and its create/update input types in the model file. Implement the repository interface in the repository file referencing those types.'' — the type definitions and their first consumer in one phase, so the code backend sees both the field definitions and their usage in a single context. Use the module names, file names and extension THIS project''s architecture declares.'
       - Always mention existing files the phase depends on by exact path so Aider reads them before generating.
-      - Include test file expectations in the scope — 'Include Jest unit tests in tests/unit/modules/leave/'.
+      - Include test file expectations in the scope — name the test directory the architecture declares for the module, e.g. 'Include Jest unit tests in tests/unit/modules/<m>/'.
       - Always include the domain model (interfaces / DTOs / types) and the repository in the SAME phase. Never put the DTO in phase N and the repository in phase N+1 — Aider cannot see the DTO fields when generating the repository and will hallucinate field names.
       - A phase that creates a repository MUST also include the DTO / interface file that defines the types the repository operates on.
-      - 'Each phase scope MUST explicitly list the files created in prior phases that this phase depends on, using their exact paths. Example: ''This phase depends on src/modules/leave/leave.model.ts from Phase 1 — read it before generating any code that references its types.'' Without this, Aider will hallucinate field names instead of reading the actual type definitions.'
+      - 'Each phase scope MUST explicitly list the files created in prior phases that this phase depends on, using their exact paths. Example: ''This phase depends on src/modules/<m>/<m>.model.<ext> from Phase 1 — read it before generating any code that references its types.'' Without this, the code backend will hallucinate field names instead of reading the actual type definitions.'
       - When writing a repository phase scope, always reference the exact model/interface file path from the prior phase. Never assume Aider knows what types exist.
       - The file list in each phase scope is an estimate. The architecture agent will produce the authoritative file list for each phase. Your scope text must not contradict the architecture output — if the architecture specifies 3 files, the scope must not claim 2.
       - When writing file counts in phase scopes, use 'approximately' or give a range rather than an exact number. The architecture agent determines the exact file list.
     role: "Technical project planner"
     goal: "Decompose a feature into a sequence of small, independently deployable phases that each fit within Aider's effective context window"
     llm:
-      model: ~
+      model: gestalt-reasoning    # gateway alias — gestalt_core.llm.gateway.ALIASES says which model serves it
       temperature: 0.1
       max_tokens: 32000
     tools:
@@ -1365,12 +1918,55 @@ agents:
       - getFileTree
     prompt_extensions:
       - "When your output is a collection of items, produce them one at a time — commit each item as you finish it, reason in free text between items, and signal completion when none remain. Never emit the entire collection in a single response."
-      - "Each phase must touch at most 5 files — prefer 2-3 files per phase"
-      - "Each phase must have a single clear concern (model, repository, service, routes — not combined)"
+      - "Each phase must touch at most 5 files — split only when a stated bound requires it (owner, 2026-12-06)"
+      - "One deliverable outcome per phase; spanning layers is fine (owner, 2026-12-07)"
       - "Phases must be ordered by dependency — a phase can only use files from prior phases or existing files"
       - "The scope field must be directly actionable by the code agent: specific, self-contained, referencing existing files by exact path"
       - "Maximum 10 phases per feature — if more are needed, the feature is too large and should be split"
     profile: planner
+    # 🔴 WITHOUT THIS, `runtime: base-agent` PRODUCES A PLAN AND IS REFUSED AT THE WRITE
+    # (item 6, 2026-11-18). That runtime's only way to deliver its output is to write its
+    # artifact, `may_write` fails CLOSED, and this role declared no `write_paths` at all —
+    # `base_agent_cannot_write_its_artifact` names it at validation. It is the exact failure the
+    # chief hit three times on 2026-11-09: a full artifact, three paid model calls, a blocked
+    # feature.
+    #
+    # DECLARED UNSCOPED (`PLAN.md`), which covers BOTH spellings: `may_write` resolves a
+    # declaration against the run-scoped form too, so this grant covers the live path
+    # `.gestalt/<feature>/PLAN.md` as well as the literal. Verified both ways.
+    write_paths:
+    - PLAN.md
+    # 🔴 THE PROMPT TEXT, MOVED OUT OF PYTHON (2026-11-18). It lived in this role's
+    # `AppendProfile` and reached the prompt only because the dispatch fell back to it when
+    # config declared nothing — a paragraph no project could edit, in a file no project can
+    # see. `agents.yaml` is the single owner of agent configuration (ADR-062), and the
+    # base-agent runtime reads ONLY config.
+    #
+    # 🔴 REWORDED FOR `base-agent` (2026-11-28): it said "call `complete`", the LEGACY loop's
+    # finishing tool. On this runtime that tool does not exist — the output tool is
+    # `final_result`, and it carries no plan content (the phases are already saved). It also
+    # named only four of the seven per-phase fields, so `acceptance`, `readsFiles` and
+    # `writesFiles` — the fields migration 053 exists for — went unmentioned.
+    # 🔴 AND IT NO LONGER NAMES `final_result` EITHER (2026-12-02): that is the output tool only
+    # under the default `output_mode`; under `native` there is no tool to call. The save tool's
+    # description names the real path, derived from the run's mode (`finish_instruction`).
+    user_message: |-
+      Decompose this feature into an ordered list of small, independently deployable phases. Produce the plan by calling save_phases once per phase (title, scope, dependencies, architecture, acceptance, readsFiles, writesFiles). Use the read-only tools to inspect the repo if needed. When every phase is saved, give your final answer exactly once to finish — it carries no plan content, because the phases are already saved; the save tool's description says how this run delivers it. Do not return the plan as JSON text.
     reference_paths:
     - HARNESS.json
     - docs/ARCHITECTURE.md
+
+  # ── The four PLATFORM-INTERNAL agents are deliberately ABSENT ──
+  # `ci-agent`, `merge-agent`, `phase-evaluator-agent` and `self-healing-agent` resolve
+  # through `load_platform_agent_config`, which reads ONLY
+  # `gestalt_core/agents/platform-agents.yaml` and never a project directory, so a declaration
+  # here cannot take effect: it reads as configuration and governs nothing.
+  #
+  # A load-time REFUSAL for any `PLATFORM_INTERNAL_ROLES` role is the next change and is held
+  # only on the two projects still carrying these blocks (trackeros, gestalt-verification) —
+  # see `PLATFORM_INTERNAL_ROLES` in `agent_config.py`.
+  #
+  # This template DID declare `phase-evaluator-agent` and `self-healing-agent`, with 29 rules
+  # / evaluationCriteria / prompt_extensions between them that were read by nothing. They were
+  # reviewed item by item and the surviving 15 moved into `platform-agents.yaml` (#507) before
+  # these blocks were deleted — nothing was dropped silently.
