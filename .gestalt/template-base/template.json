@@ -1,6 +1,6 @@
 {
   "templateId": "corporate-ops-web-mobile",
-  "templateVersion": "0.62.0",
+  "templateVersion": "0.63.0",
   "templateBaseCommit": "",
   "seedVariables": {
     "database": "PostgreSQL",

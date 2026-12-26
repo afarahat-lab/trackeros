@@ -47,6 +47,20 @@ src/shared/date/index.ts         — public entry point re-exporting the three d
 - See `docs/GOLDEN_PRINCIPLES.md` for the non-negotiable rules every
   cycle is checked against
 
+## Architecture rules
+
+The constraint agent enforces exactly these rules and reports each finding under the rule's id.
+The rules in `HARNESS.json` whose `enforcer` is `agent` add to them.
+
+| id | rule |
+|---|---|
+| `module-public-entry-point` | Modules import from each other ONLY through their declared public entry point (`index.ts`, `__init__.py`, package root — whatever the stack uses). |
+| `no-circular-dependencies` | No circular dependencies between modules. |
+| `dependency-direction` | Dependencies flow in one direction only — from outer layers toward inner layers. An inner layer must not depend on an outer one. |
+| `layer-adjacency` | Each layer communicates only with its immediately adjacent layer; a layer must not bypass an intermediate one. |
+| `data-access-layer-only` | Data access is permitted only in the designated data access layer. Code in the business-logic, presentation or routing layers delegates every data operation to it, and the data access layer is the only place holding connection management, query execution or direct datastore interaction. |
+| `explicit-error-handling` | Error handling is explicit. A caller is never exposed to an unhandled failure from a dependency. |
+
 ## Dependency rules
 
 - Modules import from each other ONLY through their declared public

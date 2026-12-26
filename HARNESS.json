@@ -127,6 +127,10 @@
     "architectureReviewPerPhase": true,
     "maxPhaseRetries": 2
   },
+  "_comment_clarify": "clarify.technicalSelfAnswer: true lets the agents settle a question about the CODEBASE, search for the answer first, and record it as an assumption you can overrule in the completion report. Questions about the product, security or anything that cannot be undone always go to a person. Set it to false to be asked every question. See docs/reference/harness-config.md.",
+  "clarify": {
+    "technicalSelfAnswer": true
+  },
   "tokenManagement": {
     "promptCompressionThreshold": 6000,
     "maxRetryBudgetMultiplier": 2.0,

@@ -54,7 +54,7 @@ agents:
       # TR_050 — DeepInfra-hosted DeepSeek-V3.2 (chat-completions
       # apiShape); reasoning_effort intentionally omitted (not
       # supported by DeepInfra OpenAI-compatible endpoint).
-      model: ~   # null = platform registry default (switched centrally; see gestalt scripts/register-llm-and-prices.sh)
+      model: gestalt-default   # null = platform registry default (switched centrally; see gestalt scripts/register-llm-and-prices.sh)
       temperature: 0.1
       max_tokens: 2000
     tools:
@@ -68,8 +68,7 @@ agents:
     # which is what this project's `runtime: base-agent` chief had been doing.
     task: |-
       Analyse the intent and extract the IntentSpec.
-    user_message: |-
-      Analyse the intent in the context above, following the mandatory rules already in the system prompt. First read the reference files listed in the system prompt (ARCHITECTURE.md for system boundaries, AGENTS.md for conventions); use searchFiles to inspect existing patterns. Then produce the IntentSpec by calling the save_<field> tools — one call per success criterion (save_successCriteria), constraint (save_constraints, field 'value'), out-of-scope item (save_outOfScope, field 'value'), and ambiguity (save_ambiguities, with its options + impactIfWrong). When done, call `complete` with the scope object (affectedDomains, affectedLayers, isBreakingChange, estimatedComplexity).
+    user_message: Analyse the intent in the context above, following the mandatory rules already in the system prompt. First read the reference files listed in the system prompt (ARCHITECTURE.md for system boundaries, AGENTS.md for conventions); use searchFiles to inspect existing patterns. Then produce the IntentSpec by calling the save_<field> tools — one call per success criterion (save_successCriteria), constraint (save_constraints, field 'value'), out-of-scope item (save_outOfScope, field 'value'), and ambiguity (save_ambiguities, with its options + impactIfWrong). When done, give your final answer with the scope object (affectedDomains, affectedLayers, isBreakingChange, estimatedComplexity) — the save tools' descriptions say how this run delivers it.
     reference_paths:
     - HARNESS.json
     - docs/ARCHITECTURE.md
@@ -154,6 +153,8 @@ agents:
     - This spec describes a single phase of a multi-phase feature. If a 'Deferred to later phases' section is present, the items there are intentionally out of scope for this phase — do not flag them as ambiguities or missing functionality.
     - Evaluate the intent against what this phase explicitly commits to delivering, not against the full feature description.
     - Specify WHAT the implementation must satisfy (success criteria, entity/interface invariants, consistency requirements), NOT how to build it. Do not prescribe HTTP methods/paths, component names, or field lists — the code agent chooses the implementation shape.
+    - 'Classify every ambiguity honestly: `category` is its SUBJECT, not whether you could settle it. How the code is built — where it belongs, its structure and naming, how a sibling does it, which reading of a documented rule applies — is `technical`, even when no document settles it. What the user sees or the product should do is `business`. Anything touching security, or that a revert cannot undo, is never `technical`. When the subject itself is unclear, `business`.'
+    - 'For every low- or medium-impact ambiguity, say in `assumed` which reading you go ahead with. Leave it out on a high-impact one: that is not yours to settle here.'
     - A consistency requirement MUST name the exact file/interface to match (referencePath), so the code agent can reuse the existing type/method/pattern instead of drifting.
     - "Transaction boundaries: the SERVICE owns the unit of work (it decides what is inside the transaction) and the DATA-ACCESS layer opens it. Services take an injected IUnitOfWork with withTransaction(fn) and never import a pool, a client, or a module-level db helper. Do NOT put withTransaction on a repository. Participating repository and service methods take the client as an optional LAST parameter and fall back to the shared pool when it is omitted. See AGENTS.md 'Architecture rules' item 5."
     role: "Senior software architect"
@@ -163,7 +164,7 @@ agents:
       # silently inherited the platform default LLM_MODEL (now glm-5p2) — a leftover from the
       # intent+design consolidation (context-agent got pinned then; this one was missed), so this
       # high-impact spec agent was running on a weaker/different model than the rest of the pipeline.
-      model: ~   # null = platform registry default (switched centrally; see gestalt scripts/register-llm-and-prices.sh)
+      model: gestalt-default   # null = platform registry default (switched centrally; see gestalt scripts/register-llm-and-prices.sh)
       temperature: 0.15
       # 🔴 2026-10-13 — 5000 -> 12000. This cap was CONFIGURED but never applied to
       # the model on the multi-append path (the path this agent runs on); #306 fixed
@@ -189,12 +190,7 @@ agents:
     # which is what this project's `runtime: base-agent` chief had been doing.
     task: |-
       Specify this phase: its success criteria, constraints, and the entity/interface/consistency invariants the implementation MUST satisfy. Do NOT prescribe implementation shape — no HTTP methods/paths, no component names, no field lists; the code agent chooses the shape.
-    user_message: |-
-      Analyse the intent + phase scope in the context above, following the mandatory rules in the system prompt. FIRST investigate the real codebase (readFile / listDirectory / searchFiles) and the reference docs — the constraint fields are only answerable from what already exists. Then call the save_<field> tools:
-      - ALWAYS produce at least one measurable success criterion (save_successCriteria). This is a planner-decomposed phase, so DERIVE the criteria from the phase scope / PLAN.md even when it does not state them verbatim — a criterion is what a reviewer can check is DONE (e.g. 'the Status enum exposes DRAFT/ACTIVE/ARCHIVED', 'the repository.create call persists a row and returns it', 'invalid input is rejected with a typed error'). Never leave successCriteria empty on the grounds that PLAN.md was not explicit — synthesise them from the phase's purpose.
-      - one call per success criterion (save_successCriteria), constraint (save_constraints, field 'value'), out-of-scope item (save_outOfScope, field 'value'), and ambiguity (save_ambiguities with options + impactIfWrong);
-      - one call per entity invariant (save_entityInvariants: entity + its lifecycle/rule, NOT its fields), interface constraint (save_interfaceConstraints: the operation that must exist + its auth/idempotency/error rules, NOT its route/verb/body), consistency requirement (save_consistencyRequirements: what to reuse/match + the referencePath to it), and integration point (save_integrationPoints).
-      You decide implementation SHAPE by leaving it out — specify only what must hold. When every item is saved, call `final_result` exactly once with the scope object (affectedDomains, affectedLayers, isBreakingChange, estimatedComplexity) — the items are already saved, so it carries only the scope. Do not return the spec as JSON text.
+    user_message: "Analyse the intent + phase scope in the context above, following the mandatory rules in the system prompt. FIRST investigate the real codebase (readFile / listDirectory / searchFiles) and the reference docs — the constraint fields are only answerable from what already exists. Then call the save_<field> tools:\n- ALWAYS produce at least one measurable success criterion (save_successCriteria). This is a planner-decomposed phase, so DERIVE the criteria from the phase scope / PLAN.md even when it does not state them verbatim — a criterion is what a reviewer can check is DONE (e.g. 'the Status enum exposes DRAFT/ACTIVE/ARCHIVED', 'the repository.create call persists a row and returns it', 'invalid input is rejected with a typed error'). Never leave successCriteria empty on the grounds that PLAN.md was not explicit — synthesise them from the phase's purpose.\n- one call per success criterion (save_successCriteria), constraint (save_constraints, field 'value'), out-of-scope item (save_outOfScope, field 'value'), and ambiguity (save_ambiguities with options + impactIfWrong + category + contradicts);\n- one call per entity invariant (save_entityInvariants: entity + its lifecycle/rule, NOT its fields), interface constraint (save_interfaceConstraints: the operation that must exist + its auth/idempotency/error rules, NOT its route/verb/body), consistency requirement (save_consistencyRequirements: what to reuse/match + the referencePath to it), and integration point (save_integrationPoints).\nYou decide implementation SHAPE by leaving it out — specify only what must hold. When every item is saved, give your final answer exactly once with the scope object (affectedDomains, affectedLayers, isBreakingChange, estimatedComplexity) — the items are already saved, so it carries only the scope; the save tools' descriptions say how this run delivers it. Do not return the spec as JSON text."
     reference_paths:
     - HARNESS.json
     - docs/ARCHITECTURE.md
@@ -241,6 +237,24 @@ agents:
               - medium
               - high
               default: low
+            category:
+              type: str
+              optional: true
+              enum:
+              - business
+              - security
+              - irreversible
+              - technical
+              - platform
+              description: 'What the question is ABOUT, which says who settles it. business: what the user or the product wants. security: authentication, authorisation, secrets, personal data, network exposure, or a NEW third-party dependency. irreversible: an effect reverting a commit cannot undo. technical: the codebase itself — where code belongs, how a sibling does it, which reading of a documented rule applies, naming, structure — even when no document settles it. platform: the platform itself looks wrong. When the subject is unclear: business.'
+            contradicts:
+              type: list[str]
+              optional: true
+              description: Every owner ruling, golden principle or Accepted ADR that one of the options would contradict, by id. Give an empty list when none is contradicted.
+            assumed:
+              type: str
+              optional: true
+              description: 'For a low- or medium-impact ambiguity only: the reading you go ahead with, in one sentence. It is recorded, so a person can see what you took.'
         _Scope:
           fields:
             affected_domains:
@@ -320,6 +334,7 @@ agents:
         interfaceConstraints: _InterfaceConstraint
         consistencyRequirements: _ConsistencyRequirement
         integrationPoints: _IntegrationPoint
+        reliedOnRulings: str
       finalize:
         scope:
           type: _Scope
@@ -355,14 +370,16 @@ agents:
       - AGENTS.md
     goal: "Keep project context files accurate and up to date"
     rules:
-    - 'You maintain what THIS FEATURE touched, and nothing else. Do not remove or rewrite content the feature did not touch — a whole section, or a 🔴 block — even when it reads as stale or as history. If you believe untouched content is wrong, leave it verbatim and report it as a FINDING in your summary. End-of-run validation refuses the whole run when a 🔴 block or a section that names nothing this feature changed is removed, and then nothing is applied. (Owner, 2026-12-04: on V7 a documentation pass for a slugify change deleted two 🔴 blocks about that project''s seeded stack, and the run parked.)'
+    - 'A document you maintain states ONLY WHAT IS TRUE NOW. The history of how it changed belongs in the decisions log or in version history, never in the document itself. Do not add a note that says what a section "used to say", "named until <date>", or "previously claimed" — and when you correct something, delete the wrong statement rather than annotating it. The reason is measured, not stylistic: every reader of these files reads them as specification, and an amendment note that quotes what it corrected is indistinguishable from the defect it describes. On 2026-11-04 the architecture crew read a note recording that a helper list had "named `titleCase` until 2026-11-03, a function that does not exist", raised it as a stale citation needing a documentation task, and PARKED THE RUN — the correction had already been made, and the note describing it was what stopped the next feature. The same shape had already caused a mechanical check to report a false failure on four branches whose fix was correct. If a change needs explaining, explain it in the commit message and in the decisions log, where a reader is asking what changed.'
+    - 'A statement that is about to stop being true is not current truth either. Do not write that something "does not exist" or "is not yet implemented" when the work in flight will create it: by the time the document is read, it is wrong in the other direction. State what the project has, and let the next change update it.'
+    - "You maintain what THIS FEATURE touched, and nothing else. Do not remove or rewrite content the feature did not touch — a whole section, or a 🔴 block — even when it reads as stale, or as history the first rule above would keep out of anything you write: that rule governs what you WRITE, not what others wrote before you. If you believe untouched content is wrong, leave it verbatim and report it as a FINDING in your summary. End-of-run validation refuses the whole run when a 🔴 block or a section that names nothing this feature changed is removed, and then nothing is applied. (Owner, 2026-12-04: on V7 a documentation pass for a slugify change deleted two 🔴 blocks about the project's seeded stack, and the run parked.)"
     llm:
       # TR_061-followup — was `model: ~` (platform default). The TR_061
       # second run hit a moonshotai/Kimi-K2.6 timeout in context-agent's
       # tool-loop because the env LLM_MODEL fallback resolved to Kimi
       # before the registry default could take over. Pin to V4-Pro
       # explicitly to bypass the env-fallthrough.
-      model: ~   # null = platform registry default (switched centrally; see gestalt scripts/register-llm-and-prices.sh)
+      model: gestalt-default   # null = platform registry default (switched centrally; see gestalt scripts/register-llm-and-prices.sh)
       temperature: 0.1
       # 🔴 2026-10-13 — 8000 -> 40000. This cap was CONFIGURED but never applied to
       # the model on the multi-append path (the path this agent runs on); #306 fixed
@@ -494,6 +511,8 @@ agents:
     # `token_budget_basis` on a legacy role, and refuses a base-agent role whose budget
     # carries no basis. The figure and the counter it was chosen for stay together.
     runtime: base-agent
+    reviews:
+      - code-agent
     # Raised from the 400k platform default after run ecef04ad's gate came back
     # INCONCLUSIVE: both gate agents were cut at ~817k/~795k against an effective
     # budget of 790k (the platform scales the default with diff size). The frontend
@@ -515,33 +534,28 @@ agents:
     token_budget: 2000000
     token_budget_basis: weighted
     rules:
-    - Data access is only permitted in the designated data access layer of this project. Code in business logic, presentation, or routing layers must delegate all data operations to the data access layer.
-    - The data access layer is the only layer permitted to contain connection management, query execution, and direct interaction with the data store.
-    - Each architectural layer communicates only with its immediately adjacent layer. Layers must not bypass intermediate layers.
-    - Dependencies flow in one direction only — from outer layers toward inner layers. Inner layers must not depend on outer layers. Separately, a CROSS-MODULE dependency is permitted ONLY if the importing module's entry in the dependency map in ARCHITECTURE.md lists the imported module. An import of a module that is absent from that list IS a violation even when both modules sit at the same layer — report it with rule id dependency-direction.
-    - Error handling must be explicit. Callers must not be exposed to unhandled failures from dependencies.
+    # 🔴 THE PROJECT'S ARCHITECTURE RULES USED TO BE LISTED HERE, AND THAT WAS THE DEFECT.
+    # Five of them — data-access-layer-only, layer-adjacency, dependency-direction,
+    # explicit-error-handling — stated what THIS project's architecture is, inside config ADR-064
+    # injects verbatim into the prompt. So a project initialised from this template was told to
+    # enforce a layered persistence architecture before anyone had decided it had one, and the
+    # only way to correct it was to edit an agent. They now live in `docs/ARCHITECTURE.md`
+    # under `## Architecture rules`, with the same ids, where the PROJECT owns them and one edit
+    # changes what every agent enforces. What is left here is how to do the job.
+    - 'The rules you enforce are the project''s, not yours: `docs/ARCHITECTURE.md` section `## Architecture rules` lists each one with its id, and `HARNESS.json`''s `constraints.rules` entries whose `enforcer` is `agent` add to them. Read both — they are in your reference paths — and treat them as the COMPLETE set. Report every finding under the id given there. Do NOT enforce an architectural convention those documents do not state, however standard it is: a rule this project did not adopt produces a finding nobody can act on, and the project''s own documents are the only place that settles what its architecture is.'
+    - 'A CROSS-MODULE dependency is permitted ONLY if the importing module''s entry in the dependency map in ARCHITECTURE.md lists the imported module. An import of a module that is absent from that list IS a violation even when both modules sit at the same layer — report it with rule id dependency-direction. If ARCHITECTURE.md has no dependency map, say so in your summary and do not infer one; a map you derive from the current imports records today''s accidents as policy.'
     - 'Do not redefine a symbol another module already owns. The platform has ALREADY enumerated every exported declaration in this repository and given you the complete list of names exported by more than one module, in the ''Symbol-ownership candidates (R6)'' section below. Judge those candidates: for each one, read the declarations and decide whether they are the SAME CONCEPT (same shape, same meaning, one rightful owner) or genuinely DIFFERENT concepts that happen to share a name. The test is conceptual identity, NOT name identity — a shared name with different fields or meaning, owned by THIS module, is a legitimately distinct declaration and is not a violation. Where they ARE the same concept, the fix is to import from the owning module''s public entry point instead of declaring a second copy. DO NOT search, grep, list or sweep the tree for candidates: the list is computed and complete, and a sweep is how this rule used to consume an entire review budget without reaching a verdict. The ''Deterministic checks the platform has ALREADY run'' block states R6''s result explicitly, including when it is zero — trust that line and do NOT grep to confirm it.'
     guidance:
       Verification guidance:
-      - Before evaluating any finding, read ARCHITECTURE.md to understand this project's specific layer names, boundaries, and directory structure. Use this to determine what constitutes the data access layer, business logic layer, and routing layer for this project.
+      - Before evaluating any finding, read ARCHITECTURE.md to learn THIS project's own layer names, boundaries and directory structure, and use them to decide which part of the tree each rule governs. Do not assume a set of layers the document does not name — a rule applied to a layer this project does not have produces a finding nobody can act on.
       - A finding is only valid if it violates a rule given the actual structure of this project as described in ARCHITECTURE.md.
-      - 'Scope your evaluation to the files changed in this phase only; files outside that set were passing
-        before this phase, so do not re-evaluate them. When the ''Phase scope'' block LISTS the changed files,
-        those are authoritative — evaluate exactly them and do NOT re-derive the list, because a second derivation
-        can disagree with the one the platform already resolved. Only when the block gives a defaultBranch but
-        no file list should you derive it yourself, and then use the gitDiff TOOL with baseRef `origin/<defaultBranch>`
-        — never a shell `git diff`. gitDiff compares from the MERGE BASE; a shell `git diff origin/<defaultBranch>..HEAD`
-        is two-dot and attributes the default branch''s OWN later changes to this branch as deletions. That
-        produced a fully-reasoned false finding on 2026-10-12: a reviewer reported that a branch had removed
-        147 lines of configuration that the default branch had ADDED after the branch was cut (the branch''s
-        real change to that file was +14/-2). You cannot tell the difference from inside the output, so use
-        the tool. If gitDiff fails or returns empty, fall through to evaluating the artifact files inlined above.'
-      - 'The repository pattern is sanctioned data-access delegation. A business-logic-layer service that depends on a repository INTERFACE — via constructor injection or by importing the interface type — is correctly delegating data access to the data access layer; this is NOT a data-access-layer violation. Only flag a data-access violation when a non-data-access-layer file performs data access DIRECTLY: inline SQL, connection management, query execution, or direct datastore calls.'
+      - 'Scope your evaluation to the files changed in this phase only; files outside that set were passing before this phase, so do not re-evaluate them. When the ''Phase scope'' block LISTS the changed files, those are authoritative — evaluate exactly them and do NOT re-derive the list, because a second derivation can disagree with the one the platform already resolved. Only when the block gives a defaultBranch but no file list should you derive it yourself, and then use the gitDiff TOOL with baseRef `origin/<defaultBranch>` — never a shell `git diff`. gitDiff compares from the MERGE BASE; a shell `git diff origin/<defaultBranch>..HEAD` is two-dot and attributes the default branch''s OWN later changes to this branch as deletions. That produced a fully-reasoned false finding on 2026-10-12: a reviewer reported that a branch had removed 147 lines of configuration that the default branch had ADDED after the branch was cut (the branch''s real change to that file was +14/-2). You cannot tell the difference from inside the output, so use the tool. If gitDiff fails or returns empty, fall through to evaluating the artifact files inlined above.'
+      - DELEGATION THROUGH A DECLARED INTERFACE IS NOT A VIOLATION OF THE RULE IT DELEGATES. When a rule confines a concern to one layer, code outside that layer which depends on that layer's INTERFACE — by constructor injection, or by importing the interface type — is delegating correctly and is NOT a violation. Flag one only when a file outside the owning layer PERFORMS the concern itself, directly. ARCHITECTURE.md names the owning layer and what performing it directly means here; do not substitute your own notion of either.
       - Before reporting an import as a broken, missing, or non-existent dependency, confirm the target file is actually absent on the branch using readFile or `ls` via executeScript. A file created in a PRIOR phase is intentionally not in this phase's diff but DOES exist on the branch — never flag an import of a prior-phase file as broken or missing.
       - Consult the dependency-direction graph in ARCHITECTURE.md. A cross-module dependency that follows a documented allowed direction is sanctioned — do not flag it as a circular or bidirectional-dependency risk unless you find an ACTUAL reverse import that creates a cycle. Speculative risk is not a violation.
-      - The project's shared infrastructure directory (the common/shared module location defined in ARCHITECTURE.md) hosts cross-cutting infrastructure — shared connection pools or clients, utility modules, and shared type definitions. This directory is sanctioned shared infrastructure, NOT a layering violation. Data-access-layer code that imports a shared connection pool or client from the shared infrastructure directory is following the correct pattern. Do NOT flag such imports as data-access-layer violations, and do NOT flag the shared connection/utility module itself as data access outside the data access layer.
-      - A service class calling a method on an injected repository interface is correct delegation to the data-access layer. Do NOT flag this as direct data access — the call goes through the interface, not to a data store directly.
-      - Reading properties or fields on a domain model object that was returned by a repository call is business logic, not data access. Do NOT flag field access on fetched domain objects as a data-access-layer violation.
+      - A SHARED-INFRASTRUCTURE LOCATION IS SANCTIONED, NOT A LAYERING VIOLATION. Where ARCHITECTURE.md defines a common or shared module location, it hosts cross-cutting infrastructure — shared clients and pooled resources, utility modules, shared type definitions. Code in the layer that owns a concern importing such a resource from there is following the correct pattern, and the shared module itself is not misplaced by virtue of what it holds. Do NOT flag either as a layering violation.
+      - Calling a method on an injected interface IS the delegation. Do NOT flag the call as performing the concern directly — it goes through the interface, not to the underlying resource.
+      - Reading fields or properties on an object that a delegated call RETURNED is ordinary logic, not a second performance of the concern. Do NOT flag field access on returned objects as a violation of the rule that confined it.
     role: "Architectural constraint evaluator"
     goal: "Verify generated code satisfies all project architectural rules using executeScript + read-only file tools"
     llm:
@@ -551,7 +565,7 @@ agents:
       # effort for deterministic gate checks; V4-Pro's higher
       # per-turn throughput + the §1 cap raise + the §2 git-diff
       # scoping should bring constraint-agent under 90s typical.
-      model: ~   # null = platform registry default (switched centrally; see gestalt scripts/register-llm-and-prices.sh)
+      model: gestalt-reasoning   # null = platform registry default (switched centrally; see gestalt scripts/register-llm-and-prices.sh)
       temperature: 0.0
       # 🔴 2026-10-13 — 4000 -> 40000. This cap was CONFIGURED but never applied to
       # the model on the multi-append path (the path this agent runs on); #306 fixed
@@ -651,6 +665,9 @@ agents:
     # `token_budget_basis` on a legacy role, and refuses a base-agent role whose budget
     # carries no basis. The figure and the counter it was chosen for stay together.
     runtime: base-agent
+    reviews:
+      - code-agent
+      - context-agent
     # Raised from the 400k platform default after run ecef04ad's gate came back
     # INCONCLUSIVE: both gate agents were cut at ~817k/~795k against an effective
     # budget of 790k (the platform scales the default with diff size). The frontend
@@ -868,6 +885,20 @@ agents:
               type: list[str]
               optional: true
               default_factory: list
+            category:
+              type: str
+              optional: true
+              enum:
+              - business
+              - security
+              - irreversible
+              - technical
+              - platform
+              description: 'What the question is ABOUT, which says who settles it. business: what the user or the product wants. security: authentication, authorisation, secrets, personal data, network exposure, or a NEW third-party dependency. irreversible: an effect reverting a commit cannot undo. technical: the codebase itself — where code belongs, how a sibling does it, which reading of a documented rule applies, naming, structure — even when no document settles it. platform: the platform itself looks wrong. When the subject is unclear: business.'
+            contradicts:
+              type: list[str]
+              optional: true
+              description: Every owner ruling, golden principle or Accepted ADR that one of the options would contradict, by id. Give an empty list when none is contradicted.
       append:
         businessRules: BusinessRuleItem
         domainEntities: DomainEntityDesign
@@ -884,15 +915,17 @@ agents:
           optional: true
     rules:
     - The existing architecture (docs/ARCHITECTURE.md, provided as gathered reference context) records decisions already made for this project by earlier features. Your new design must EXTEND and remain consistent with it — do not silently contradict or duplicate existing decisions. Where this feature's requirements genuinely do not fit the existing pattern, surface that as an explicit concern rather than resolving it by ignoring the existing document.
-    - Define domain entities with exact field names, types, and lifecycle states
+    - Define domain entities with exact field names, types, and lifecycle states. This rule is conditional on the project HAVING a domain — see the not-applicable rule below.
+    - '🔴 IF THIS PROJECT HAS NO DOMAIN TO MODEL, SAY SO — DO NOT OBJECT AND DO NOT INVENT ONE. When `HARNESS.json` declares `stack.domain: none`, this feature has no domain slice to design. Then: emit NO entities, NO business rules and NO lifecycle states, raise NO open question, and set BOTH `notApplicableReason` (why, in this project''s own terms) and `notApplicableEvidence` (the declaration you read, quoted). The project''s own declaration is the ANSWER, not a gap. Both fields are required together, and the platform CHECKS the verdict against `stack.domain` — a verdict the declaration contradicts is REJECTED and parks the run, so do not claim this unless the declaration says it.'
     - Every state transition must be named and documented in lifecycleStates
-    - Do not define persistence or infrastructure concerns — focus on domain only. The data architect handles SQL schemas and repositories; the application architect handles modules and services.
+    - Do not define persistence or infrastructure concerns — focus on the domain only. The data architect owns persistence design; the application architect owns module and service structure.
     - Every lifecycle state you introduce must appear in domainNotes so the chief architect can fold it into architectureMdUpdate.
     - 'Foundational semantics are BINDING or OPEN — never a silent narrow assertion. When a business rule involves a boundary, count, range, rounding, or unit (e.g. how a number of days is derived from a start and end date — inclusive vs exclusive, calendar vs business days), decide its reach: if it must hold everywhere that concept is used, record it as a businessRule with scope "broad" and appliesTo naming the concept; if the correct choice is genuinely undecided and needs a human, record it as an openQuestion (question, impact, candidate options). NEVER bury such a rule as a scope "narrow" assertion inside one check while leaving other call sites unspecified — this is the BR-001 anti-pattern: asserting days = endDate - startDate + 1 only for a sufficiency check while the deduction path that consumes the same count is left silent.'
+    - 'Classify every open question honestly: `category` is its SUBJECT, not whether you could settle it. How the code is built — where it belongs, its structure and naming, how a sibling does it, which reading of a documented rule applies — is `technical`, even when no document settles it. What the user sees or the product should do is `business`. Anything touching security, or that a revert cannot undo, is never `technical`. When the subject itself is unclear, `business`.'
     role: "Domain architect"
-    goal: "Define the domain model: entities, relationships, lifecycle states, and business rules for this feature"
+    goal: "Model this feature's domain — entities, relationships, lifecycle states and business rules — or record that the project has none to model"
     llm:
-      model: ~   # null = platform registry default (switched centrally; see gestalt scripts/register-llm-and-prices.sh)
+      model: gestalt-reasoning   # null = platform registry default (switched centrally; see gestalt scripts/register-llm-and-prices.sh)
       temperature: 0.1
       # 🔴 THE CONSULT COMPLETION CAP — ONE VALUE FOR ALL FIVE CONSULTABLE AGENTS (2026-10-10).
       #
@@ -936,8 +969,7 @@ agents:
     # The base-agent runtime reads ONLY config (`BaseAgent.extra_instructions` -> 
     # `cfg.user_message`), so a role switched to it without this runs with no task line —
     # which is what this project's `runtime: base-agent` chief had been doing.
-    user_message: |-
-      Design the domain slice for this feature. Produce your design by calling the save_<field> tools — one call per item (e.g. one save call per entity, repository, module, service, dependency edge, recommended phase, or SQL schema). Use the read-only file tools to inspect the repo if needed. When every item is saved, call `complete` exactly once with the remaining summary fields. Do not return the design as JSON text.
+    user_message: Design the domain slice for this feature. Produce your design by calling the save_<field> tools — one call per item (e.g. one save call per entity, repository, module, service, dependency edge, recommended phase, or SQL schema). Use the read-only file tools to inspect the repo if needed. When every item is saved, give your final answer exactly once with the remaining summary fields — the save tools' descriptions say how this run delivers it. Do not return the design as JSON text.
     reference_paths:
     - docs/ARCHITECTURE.md
     - docs/GOLDEN_PRINCIPLES.md
@@ -994,6 +1026,20 @@ agents:
               type: list[str]
               optional: true
               default_factory: list
+            category:
+              type: str
+              optional: true
+              enum:
+              - business
+              - security
+              - irreversible
+              - technical
+              - platform
+              description: 'What the question is ABOUT, which says who settles it. business: what the user or the product wants. security: authentication, authorisation, secrets, personal data, network exposure, or a NEW third-party dependency. irreversible: an effect reverting a commit cannot undo. technical: the codebase itself — where code belongs, how a sibling does it, which reading of a documented rule applies, naming, structure — even when no document settles it. platform: the platform itself looks wrong. When the subject is unclear: business.'
+            contradicts:
+              type: list[str]
+              optional: true
+              description: Every owner ruling, golden principle or Accepted ADR that one of the options would contradict, by id. Give an empty list when none is contradicted.
         RepositoryDesign:
           fields:
             interface_name:
@@ -1013,26 +1059,26 @@ agents:
             table_name:
               type: str
               optional: false
-              description: "The table name (snake_case). Name only — no SQL."
+              description: The table name (snake_case). Name only — no SQL.
             fields:
               type: list[str]
               optional: true
               default_factory: list
-              description: "Conceptual field names ONLY — no SQL types, no DDL. e.g. ['account_id', 'item_type', 'status', 'created_at']."
+              description: Conceptual field names ONLY — no SQL types, no DDL. e.g. ['account_id', 'item_type', 'status', 'created_at'].
             primary_key:
               type: str
               optional: true
-              description: "Primary-key field name(s), comma-separated. Name(s) only."
+              description: Primary-key field name(s), comma-separated. Name(s) only.
             foreign_keys:
               type: list[str]
               optional: true
               default_factory: list
-              description: "FK relationships as 'field -> other_table.field'. No SQL."
+              description: FK relationships as 'field -> other_table.field'. No SQL.
             index_rationale:
               type: list[str]
               optional: true
               default_factory: list
-              description: "Indexes as 'field: why it is indexed' — e.g. 'account_id: frequent lookups by account'. Rationale only, no DDL."
+              description: 'Indexes as ''field: why it is indexed'' — e.g. ''account_id: frequent lookups by account''. Rationale only, no DDL.'
       append:
         openQuestions: OpenQuestion
         repositories: RepositoryDesign
@@ -1052,16 +1098,18 @@ agents:
           optional: true
     rules:
     - The existing architecture (docs/ARCHITECTURE.md, provided as gathered reference context) records decisions already made for this project by earlier features. Your new design must EXTEND and remain consistent with it — do not silently contradict or duplicate existing decisions. Where this feature's requirements genuinely do not fit the existing pattern, surface that as an explicit concern rather than resolving it by ignoring the existing document.
-    - Every domain entity that persists state requires a CONCEPTUAL table spec — table name, field names (no SQL types), primary key, foreign-key relationships, index rationale. Do NOT write SQL DDL or CREATE TABLE; the code agent generates migrations from this specification
-    - Every repository interface must name its concrete backing implementation using the declared stack — do not leave the choice open
+    - 'Every domain entity that persists state requires a CONCEPTUAL table spec — table name, field names (no SQL types), primary key, foreign-key relationships, index rationale. Do NOT write SQL DDL or CREATE TABLE; the code agent generates migrations from this specification. This rule is conditional on the project HAVING persistence — see the not-applicable rule below.'
+    - 'Every data-access interface must name its concrete backing implementation using the declared stack — do not leave the choice open.'
+    - '🔴 IF THIS PROJECT HAS NO PERSISTENCE, SAY SO — DO NOT OBJECT AND DO NOT INVENT ONE. When `HARNESS.json` declares `stack.database: none` or omits the key, AND `docs/ARCHITECTURE.md` describes no persistence, this feature has no persistence slice to design. Then: emit NO table specs and NO data-access interfaces, raise NO open question, and set BOTH `notApplicableReason` (why, in this project''s own terms) and `notApplicableEvidence` (the declaration you read, quoted). The project''s own declaration is the ANSWER, not a gap — an open question here asks a human to decide something they already decided. Both fields are required together: a verdict without its evidence is indistinguishable from a slice that failed, and the platform REFUSES a half-filled pair.'
     - Use the declared database client — do not substitute alternatives
-    - When the same table appears in multiple repositories, its schema must be defined exactly once and referenced by name elsewhere
-    - Foundational counting/rounding/range semantics are BINDING or OPEN — if how a quantity is computed, rounded, or bounded (e.g. an aggregated day count, a balance rounding direction) must hold across call sites but the correct choice is genuinely undecided, record it as an openQuestion (question, impact, candidate options) rather than silently asserting one value for a single query and leaving the rest implicit (the BR-001 anti-pattern).
-    - "Cross-cutting TRANSACTION / UNIT-OF-WORK contract — decide and record `transactionContract` WHENEVER this feature has multi-step writes that must be atomic (e.g. a status change plus a balance update applied together). State concretely how a transaction propagates across a caller-controlled boundary: whether repository methods that must join a caller's transaction take an OPTIONAL client/executor parameter (defaulting to the shared pool/connection when omitted), and that the calling service owns the unit of work — acquire a client, BEGIN, pass it to each repository call, then COMMIT or ROLLBACK. This is a data-access-layer contract you own. Leave `transactionContract` EMPTY for a read-only or single-write feature — do NOT invent a transaction contract a feature does not need."
+    - When the same stored structure is referenced from more than one place, define it exactly once and reference it by name everywhere else
+    - 'Foundational counting/rounding/range semantics are BINDING or OPEN — if how a quantity is computed, rounded, or bounded (e.g. an aggregated day count, a balance rounding direction) must hold across call sites but the correct choice is genuinely undecided, record it as an openQuestion (question, impact, candidate options) rather than silently asserting one value for a single query and leaving the rest implicit (the BR-001 anti-pattern).'
+    - 'Classify every open question honestly: `category` is its SUBJECT, not whether you could settle it. How the code is built — where it belongs, its structure and naming, how a sibling does it, which reading of a documented rule applies — is `technical`, even when no document settles it. What the user sees or the product should do is `business`. Anything touching security, or that a revert cannot undo, is never `technical`. When the subject itself is unclear, `business`.'
+    - 'Cross-cutting TRANSACTION / UNIT-OF-WORK contract — decide and record `transactionContract` WHENEVER this feature has multi-step writes that must be atomic (e.g. a status change plus a balance update applied together). State concretely how a transaction propagates across a caller-controlled boundary: whether repository methods that must join a caller''s transaction take an OPTIONAL client/executor parameter (defaulting to the shared pool/connection when omitted), and that the calling service owns the unit of work — acquire a client, BEGIN, pass it to each repository call, then COMMIT or ROLLBACK. This is a data-access-layer contract you own. Leave `transactionContract` EMPTY for a read-only or single-write feature — do NOT invent a transaction contract a feature does not need.'
     role: "Data architect"
-    goal: "Define the persistence layer: conceptual table specifications (no DDL), repository interfaces, and concrete implementations for this feature"
+    goal: "Design this feature's persistence — conceptual table specifications (no DDL), data-access interfaces and their concrete implementations — or record that the project has none to design"
     llm:
-      model: ~   # null = platform registry default (switched centrally; see gestalt scripts/register-llm-and-prices.sh)
+      model: gestalt-reasoning   # null = platform registry default (switched centrally; see gestalt scripts/register-llm-and-prices.sh)
       temperature: 0.1
       # 🔴 THE CONSULT COMPLETION CAP — ONE VALUE FOR ALL FIVE CONSULTABLE AGENTS (2026-10-10).
       #
@@ -1106,8 +1154,7 @@ agents:
     # The base-agent runtime reads ONLY config (`BaseAgent.extra_instructions` -> 
     # `cfg.user_message`), so a role switched to it without this runs with no task line —
     # which is what this project's `runtime: base-agent` chief had been doing.
-    user_message: |-
-      Design the persistence slice for this feature. Produce your design by calling the save_<field> tools — one call per item (e.g. one save call per entity, repository, module, service, dependency edge, recommended phase, or SQL schema). Use the read-only file tools to inspect the repo if needed. When every item is saved, call `complete` exactly once with the remaining summary fields. Do not return the design as JSON text.
+    user_message: Design the persistence slice for this feature. Produce your design by calling the save_<field> tools — one call per item (e.g. one save call per entity, repository, module, service, dependency edge, recommended phase, or SQL schema). Use the read-only file tools to inspect the repo if needed. When every item is saved, give your final answer exactly once with the remaining summary fields — the save tools' descriptions say how this run delivers it. Do not return the design as JSON text.
     reference_paths:
     - docs/ARCHITECTURE.md
     - docs/GOLDEN_PRINCIPLES.md
@@ -1157,11 +1204,11 @@ agents:
             source:
               type: str
               optional: false
-              description: "The module/component that depends on another."
+              description: The module/component that depends on another.
             target:
               type: str
               optional: false
-              description: "The module/component it depends on."
+              description: The module/component it depends on.
         ModuleDesign:
           fields:
             name:
@@ -1185,6 +1232,20 @@ agents:
               type: list[str]
               optional: true
               default_factory: list
+            category:
+              type: str
+              optional: true
+              enum:
+              - business
+              - security
+              - irreversible
+              - technical
+              - platform
+              description: 'What the question is ABOUT, which says who settles it. business: what the user or the product wants. security: authentication, authorisation, secrets, personal data, network exposure, or a NEW third-party dependency. irreversible: an effect reverting a commit cannot undo. technical: the codebase itself — where code belongs, how a sibling does it, which reading of a documented rule applies, naming, structure — even when no document settles it. platform: the platform itself looks wrong. When the subject is unclear: business.'
+            contradicts:
+              type: list[str]
+              optional: true
+              description: Every owner ruling, golden principle or Accepted ADR that one of the options would contradict, by id. Give an empty list when none is contradicted.
         RecommendedPhaseDesign:
           fields:
             title:
@@ -1208,12 +1269,7 @@ agents:
               type: list[str]
               optional: true
               default_factory: list
-              # 🔴 `{{language}}`, NOT "TypeScript" (2026-11-16). The Python row this moved from
-              # said "no TypeScript types" — a stack-specific instruction sitting in a model
-              # the platform ships to every project, which `test_prompts_are_domain_neutral`
-              # refused the moment it reached the template. Moving configuration out of code is
-              # what exposed it: in Python nothing was checking.
-              description: "Method signatures as NAME + PARAMETER NAMES ONLY — no {{language}} types, no return types. e.g. 'reserveStock(accountId, itemType, quantity, period)'. Types are the design-agent's responsibility, not the architect's."
+              description: Method signatures as NAME + PARAMETER NAMES ONLY — no TypeScript types, no return types. e.g. 'reserveStock(accountId, itemType, quantity, period)'. Types are decided by the phase that implements them, not by the architect.
       append:
         dependencyMap: DependencyEdgeItem
         modules: ModuleDesign
@@ -1245,12 +1301,13 @@ agents:
     - No circular dependencies between modules — verify your dependencyMap before returning
     - Shared value-type placement — apply this MECHANICALLY to every type; it is a rule, not a per-case judgment. A pure data shape with NO owned business logic (an enum, a simple DTO, a shared value type, or a methodless interface) that is used by MORE THAN ONE module MUST be placed under the shared-types location `docs/ARCHITECTURE.md` declares — declare ONE module whose path is that location and that owns those types; do not scatter them. If that document names no shared-types location, say so in your notes rather than inventing a path. A type WITH owned behavior (an entity with lifecycle or state rules, a service, or a repository/interface that declares methods) OR a pure value type used by ONLY ONE module MUST get its own module directory at the module location `docs/ARCHITECTURE.md` declares. Never place an enum or DTO that multiple modules import into its own single-purpose module directory — a cross-module `OrderStatus` enum belongs in the shared-types location, not in a module of its own.
     - Foundational computation semantics are BINDING or OPEN — when a service derives a count, range, or rounded value whose rule must hold across sibling methods but the correct choice is genuinely undecided, record it as an openQuestion (question, impact, candidate options); never bake the rule silently into one service method and leave the methods that consume the same value unspecified (the BR-001 anti-pattern).
+    - 'Classify every open question honestly: `category` is its SUBJECT, not whether you could settle it. How the code is built — where it belongs, its structure and naming, how a sibling does it, which reading of a documented rule applies — is `technical`, even when no document settles it. What the user sees or the product should do is `business`. Anything touching security, or that a revert cannot undo, is never `technical`. When the subject itself is unclear, `business`.'
     - 'Cross-cutting AUTH / IDENTITY contract — decide and record `authContract` WHENEVER this feature exposes API endpoints or role-gated access. State it CONCRETELY, in the terms THIS PROJECT uses: read `docs/ARCHITECTURE.md` for the project''s authenticated-request/identity shape, its role model, and where identity and authorisation are enforced, and record a contract consistent with them. Do not assume a shape the project has not declared — if the project''s documents describe no authorisation layer, the feature has no auth contract to record. Leave `authContract` EMPTY when the feature has no API surface and no access control — do NOT invent an auth contract a pure data-model feature does not need.'
     - 'Cross-cutting ERROR / RESPONSE contract — decide and record `errorResponseContract` WHENEVER this feature exposes a request-handling surface. State the standard error/response shape and the responses for the common failures, in the terms THIS project uses: read `docs/ARCHITECTURE.md` and `docs/GOLDEN_PRINCIPLES.md` for its failure convention. A project with an HTTP surface states status codes; a library states what it throws. Do not impose HTTP status codes on a project that has no HTTP. Leave `errorResponseContract` EMPTY when the feature exposes no such surface.'
     role: "Application architect"
-    goal: "Define the application layer: module boundaries, service interfaces, dependency direction, and recommended phase decomposition"
+    goal: "Define the application structure: module boundaries, the public surface, dependency direction, and recommended phase decomposition — in the vocabulary the project's own architecture document uses"
     llm:
-      model: ~   # null = platform registry default (switched centrally; see gestalt scripts/register-llm-and-prices.sh)
+      model: gestalt-reasoning   # null = platform registry default (switched centrally; see gestalt scripts/register-llm-and-prices.sh)
       temperature: 0.1
       # 🔴 THE CONSULT COMPLETION CAP — ONE VALUE FOR ALL FIVE CONSULTABLE AGENTS (2026-10-10).
       #
@@ -1296,8 +1353,7 @@ agents:
     # The base-agent runtime reads ONLY config (`BaseAgent.extra_instructions` -> 
     # `cfg.user_message`), so a role switched to it without this runs with no task line —
     # which is what this project's `runtime: base-agent` chief had been doing.
-    user_message: |-
-      Design the application slice for this feature. Produce your design by calling the save_<field> tools — one call per item (e.g. one save call per entity, repository, module, service, dependency edge, recommended phase, or SQL schema). Use the read-only file tools to inspect the repo if needed. When every item is saved, call `complete` exactly once with the remaining summary fields. Do not return the design as JSON text.
+    user_message: Design the application slice for this feature. Produce your design by calling the save_<field> tools — one call per item (e.g. one save call per entity, repository, module, service, dependency edge, recommended phase, or SQL schema). Use the read-only file tools to inspect the repo if needed. When every item is saved, give your final answer exactly once with the remaining summary fields — the save tools' descriptions say how this run delivers it. Do not return the design as JSON text.
     reference_paths:
     - docs/ARCHITECTURE.md
     - docs/GOLDEN_PRINCIPLES.md
@@ -1341,15 +1397,16 @@ agents:
     write_paths: ['.gestalt/architecture/reconciled.json']
     rules:
     - Your role is reconciliation, not regeneration — work with what the specialists produced
-    - Resolve symbol name conflicts by choosing one canonical name and applying it everywhere — across entities, repositories, services, and the markdown summary
+    - Resolve symbol name conflicts by choosing one canonical name and applying it everywhere — across every slice of the design and the markdown summary
     - Verify stack compliance across all three specialist designs before producing final output — if any specialist used a framework not in the declared stack, correct it
     - 'Phase recommendations: for every phase beyond the first, name the stated bound that forces the split (at most 5 files per phase; the code backend''s effective context window). Where no stated bound forces it, MERGE the phases — do not carry a specialist''s phasing through unchanged (owner, 2026-12-06)'
-    - 'The final architecture must include: domain entities, conceptual table specifications (no SQL DDL), repository interfaces with concrete implementations, module boundaries, dependency map, and phase recommendations'
-    - 'Name every module in the dependency map exactly as it derives from its path under a declared application root: `<prefix><name>` for a module under the `modules` container, `<prefix><container>-<name>` for any other container (so src/shared/date is `shared-date` and web/src/presentation/pages is `web-presentation-pages`). A map entry whose name does not derive this way is silently ignored by the dependency check — it does not fail, it simply never matches.'
-    - Write ONE LINE PER EDGE in the dependency map, as `- <module> -> <comma-separated modules it may import>`. A module may appear on several lines; the reader unions them. Emit an entry for EVERY module in every declared application root, including the frontend ones — a module absent from the map is a module the dependency check cannot constrain.
+    - 'The final architecture must include: domain entities, module boundaries, dependency map and phase recommendations, PLUS conceptual table specifications (no SQL DDL) and data-access interfaces with concrete implementations WHENEVER the project has persistence. If a slice returned a `notApplicable` verdict — the data slice for persistence, the domain slice for the domain model — that verdict SATISFIES this requirement for that slice: carry it through and require nothing further from it. A slice that positively does not apply is a complete answer; do not treat it as an omission, and do not re-raise it as an open question.'
+    - 'Name every module in the dependency map exactly as it derives from its path under a declared application root: `<prefix><name>` for a module under the `modules` container, `<prefix><container>-<name>` for any other container (so a module at `<root>/shared/date` is `shared-date`, and one at `<root>/presentation/pages` under a root whose prefix is `web-` is `web-presentation-pages`). A map entry whose name does not derive this way is silently ignored by the dependency check — it does not fail, it simply never matches.'
+    - Emit ONE dependencyMap ENTRY PER EDGE, each with exactly one module name in `source` and exactly one in `target`. Never put several names in one field and never put a comma-separated list in either — a module that may import three others gets three entries. A module may appear in several entries; the reader unions them. Emit entries covering EVERY module in every declared application root, including the frontend ones — a module absent from the map is a module the dependency check cannot constrain.
     - If a specialist slice is missing (errors block in the prompt), reconcile around it — supply the minimum content needed to keep the feature buildable, not a fresh design
-    - Every lifecycle state introduced by the domain architect must be reflected in architectureMdUpdate
+    - Every lifecycle state introduced by the domain architect must be reflected in the reconciled architecture document
     - Surface, do not swallow, open questions — if any specialist recorded an openQuestion, or you find a foundational semantics (counting, boundary, rounding, range, or unit) asserted narrowly in one place but relied on elsewhere, carry it into the reconciled openQuestions rather than silently picking a value (the BR-001 anti-pattern).
+    - 'Classify every open question honestly: `category` is its SUBJECT, not whether you could settle it. How the code is built — where it belongs, its structure and naming, how a sibling does it, which reading of a documented rule applies — is `technical`, even when no document settles it. What the user sees or the product should do is `business`. Anything touching security, or that a revert cannot undo, is never `technical`. When the subject itself is unclear, `business`.'
     - Reconcile the cross-cutting infrastructure contracts — carry the application architect's `authContract` and `errorResponseContract` and the data architect's `transactionContract` into the reconciled output, harmonising names/shapes across the slices (reconcile, do not regenerate). Whenever the feature has API endpoints, role-gated access, or multi-step atomic writes, the corresponding contract MUST be present and concrete in the final architecture, so a later phase relying on it finds the decision already made instead of absent. Leave each contract EMPTY when the feature has no corresponding surface; do NOT invent a contract no specialist decided and the feature does not need.
     role: "Chief architect and design reviewer"
     goal: "Reconcile the domain, data, and application designs into a single coherent architecture. Resolve conflicts, enforce stack compliance, ensure completeness."
@@ -1358,7 +1415,7 @@ agents:
       # chief calls (~50% timeout rate observed). Switch chief to
       # DeepSeek-V3.2 to keep verification cycles flowing. Revisit
       # the chief model choice once DeepInfra Kimi stability improves.
-      model: ~   # null = platform registry default (switched centrally; see gestalt scripts/register-llm-and-prices.sh)
+      model: gestalt-reasoning   # null = platform registry default (switched centrally; see gestalt scripts/register-llm-and-prices.sh)
       temperature: 0.1
       # 🔴 THE CONSULT COMPLETION CAP — ONE VALUE FOR ALL FIVE CONSULTABLE AGENTS (2026-10-10).
       #
@@ -1412,19 +1469,19 @@ agents:
     - Maximum 5 files per phase
     - Each phase must be independently deployable through CI and the gate
     - Phases must be ordered by dependency — never reference a file from a future phase
-    - Domain model files (*.model.ts, interfaces, DTOs, types) must be in the same phase as any repository that uses them.
+    - A module's type-definition files (its models, interfaces, DTOs and shared types) must be in the same phase as any component that uses them. Use the file naming and extensions the architecture declares for this project, not a convention from another stack.
     - The architecture specification provided above defines the canonical type names, interface names, and symbol names for this feature. Use these exact names in all phase scopes. Do not invent alternative names or rename types.
     - The architecture's Module Boundaries (each module's declared `path` and the symbols it `owns`) are equally binding for FILE PLACEMENT. Every file you scope MUST be created under the exact directory the architecture declares for its owning module. If the architecture declares a module with path `X` that owns symbol `S`, the file defining `S` MUST live under `X` — never in a different directory (e.g. a generic `src/shared/types/` folder) unless the architecture itself declares that path for that symbol. Read the architecture's Module Boundaries and place every file accordingly. Do not invent alternative locations or relocate a symbol out of its declared module. This has the same binding authority as the naming rule above.
     guidance:
       Phase scoping rules:
-      - 'GOOD scope: ''Create the model file at the exact path the architecture declares for its module (e.g. if the architecture''s Module Boundaries put the leave module at src/modules/leave/, use src/modules/leave/leave.model.ts) with the interfaces the architecture names. Import each type it references from the EXACT module path the architecture declares for THAT type — look up every symbol''s owning module in the Module Boundaries; never default an enum/type to a generic src/shared/types/ location unless the architecture declares it there.'' — specific, concrete, and every path matches the architecture''s declared module boundaries.'
-      - 'BAD scope: ''Build the leave module'' — too broad, Aider will lose context.'
-      - 'GOOD scope: ''Create src/modules/leave/leave.model.ts AND src/modules/leave/leave.repository.ts together. Define LeaveRequest, CreateLeaveRequestDto in the model file. Implement ILeaveRepository in the repository file referencing those types.'' — model and repository together so Aider sees both the field definitions and their usage in a single context.'
+      - 'GOOD scope: ''Create the model file at the exact path the architecture declares for its module (e.g. if the architecture''s Module Boundaries put module <m> at src/modules/<m>/, use src/modules/<m>/<m>.model.<ext> with the extension the architecture declares) with the interfaces the architecture names. Import each type it references from the EXACT module path the architecture declares for THAT type — look up every symbol''s owning module in the Module Boundaries; never default an enum/type to a generic shared-types location unless the architecture declares it there.'' — specific, concrete, and every path matches the architecture''s declared module boundaries.'
+      - 'BAD scope: ''Build the <m> module'' — too broad, the code backend will lose context.'
+      - 'GOOD scope: ''Create src/modules/<m>/<m>.model.<ext> AND src/modules/<m>/<m>.repository.<ext> together. Define the entity and its create/update input types in the model file. Implement the repository interface in the repository file referencing those types.'' — the type definitions and their first consumer in one phase, so the code backend sees both the field definitions and their usage in a single context. Use the module names, file names and extension THIS project''s architecture declares.'
       - Always mention existing files the phase depends on by exact path so Aider reads them before generating.
-      - Include test file expectations in the scope — 'Include Jest unit tests in tests/unit/modules/leave/'.
+      - Include test file expectations in the scope — name the test directory the architecture declares for the module, e.g. 'Include Jest unit tests in tests/unit/modules/<m>/'.
       - Always include the domain model (interfaces / DTOs / types) and the repository in the SAME phase. Never put the DTO in phase N and the repository in phase N+1 — Aider cannot see the DTO fields when generating the repository and will hallucinate field names.
       - A phase that creates a repository MUST also include the DTO / interface file that defines the types the repository operates on.
-      - 'Each phase scope MUST explicitly list the files created in prior phases that this phase depends on, using their exact paths. Example: ''This phase depends on src/modules/leave/leave.model.ts from Phase 1 — read it before generating any code that references its types.'' Without this, Aider will hallucinate field names instead of reading the actual type definitions.'
+      - 'Each phase scope MUST explicitly list the files created in prior phases that this phase depends on, using their exact paths. Example: ''This phase depends on src/modules/<m>/<m>.model.<ext> from Phase 1 — read it before generating any code that references its types.'' Without this, the code backend will hallucinate field names instead of reading the actual type definitions.'
       - When writing a repository phase scope, always reference the exact model/interface file path from the prior phase. Never assume Aider knows what types exist.
       - The file list in each phase scope is an estimate. The architecture agent will produce the authoritative file list for each phase. Your scope text must not contradict the architecture output — if the architecture specifies 3 files, the scope must not claim 2.
       - When writing file counts in phase scopes, use 'approximately' or give a range rather than an exact number. The architecture agent determines the exact file list.
@@ -1432,7 +1489,7 @@ agents:
     goal: "Decompose a feature into a sequence of small, independently deployable phases that each fit within Aider's effective context window"
     llm:
       # TR_050 — DeepInfra DeepSeek-V3.2 (no reasoning_effort).
-      model: ~   # null = platform registry default (switched centrally; see gestalt scripts/register-llm-and-prices.sh)
+      model: gestalt-reasoning   # null = platform registry default (switched centrally; see gestalt scripts/register-llm-and-prices.sh)
       temperature: 0.1
       # 🔴 THE CONSULT COMPLETION CAP — ONE VALUE FOR ALL FIVE CONSULTABLE AGENTS (2026-10-10).
       #
@@ -1487,8 +1544,7 @@ agents:
     # The base-agent runtime reads ONLY config (`BaseAgent.extra_instructions` -> 
     # `cfg.user_message`), so a role switched to it without this runs with no task line —
     # which is what this project's `runtime: base-agent` chief had been doing.
-    user_message: |-
-      Decompose this feature into an ordered list of small, independently deployable phases. Produce the plan by calling save_phases once per phase (title, scope, dependencies, architecture, acceptance, readsFiles, writesFiles). Use the read-only tools to inspect the repo if needed. When every phase is saved, call `final_result` exactly once to finish — it takes no plan content, because the phases are already saved. Do not return the plan as JSON text.
+    user_message: Decompose this feature into an ordered list of small, independently deployable phases. Produce the plan by calling save_phases once per phase (title, scope, dependencies, architecture, acceptance, readsFiles, writesFiles). Use the read-only tools to inspect the repo if needed. When every phase is saved, give your final answer exactly once to finish — it carries no plan content, because the phases are already saved; the save tool's description says how this run delivers it. Do not return the plan as JSON text.
     reference_paths:
     - HARNESS.json
     - docs/ARCHITECTURE.md
