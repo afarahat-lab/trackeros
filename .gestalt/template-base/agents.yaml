@@ -240,7 +240,9 @@ agents:
       - listDirectory
       - searchFiles
     prompt_extensions:
-      - "When your output is a collection of items, produce them one at a time — commit each item as you finish it, reason in free text between items, and signal completion when none remain. Never emit the entire collection in a single response."
+      # BL-076: this said "one at a time", from a runtime that wrote the whole spec in one answer. Each
+      # save is its own call now, and one call per response was two thirds of this role's requests.
+      - "Save the items of one list together: several save_ calls in the same response, one call per item. Go on to the next list in the next response, and finish when none remain."
     profile: intent-design
     # 🔴 SWITCHED TO `runtime: base-agent` (owner, 2026-11-27: "switch intent-design-agent to
     # runtime: base-agent before the regression, with its hard bound, tested through its
@@ -273,7 +275,8 @@ agents:
     user_message: |-
       Analyse the intent + phase scope in the context above, following the mandatory rules in the system prompt. FIRST investigate the real codebase (readFile / listDirectory / searchFiles) and the reference docs — the constraint fields are only answerable from what already exists. Then call the save_<field> tools:
       - ALWAYS produce at least one measurable success criterion (save_successCriteria). This is a planner-decomposed phase, so DERIVE the criteria from the phase scope / PLAN.md even when it does not state them verbatim — a criterion is what a reviewer can check is DONE (e.g. 'the Status enum exposes DRAFT/ACTIVE/ARCHIVED', 'the repository.create call persists a row and returns it', 'invalid input is rejected with a typed error'). Never leave successCriteria empty on the grounds that PLAN.md was not explicit — synthesise them from the phase's purpose.
-      - one call per success criterion (save_successCriteria), constraint (save_constraints, field 'value'), out-of-scope item (save_outOfScope, field 'value'), and ambiguity (save_ambiguities with options + impactIfWrong + category + contradicts);
+      - ALWAYS save at least one out-of-scope item (save_outOfScope). Name what a reader could expect from this phase that it will not do: the completion report shows this list to people as what was not done. When nothing was left out, save one item that says so.
+      - one call per success criterion (save_successCriteria), constraint (save_constraints, field 'value'), out-of-scope item (save_outOfScope, field 'value'), and ambiguity (save_ambiguities with options + impactIfWrong + category + contradicts, an empty list when it contradicts nothing);
       - one call per entity invariant (save_entityInvariants: entity + its lifecycle/rule, NOT its fields), interface constraint (save_interfaceConstraints: the operation that must exist + its auth/idempotency/error rules, NOT its route/verb/body), consistency requirement (save_consistencyRequirements: what to reuse/match + the referencePath to it), and integration point (save_integrationPoints).
       You decide implementation SHAPE by leaving it out — specify only what must hold. When every item is saved, give your final answer exactly once with the scope object (affectedDomains, affectedLayers, isBreakingChange, estimatedComplexity) — the items are already saved, so it carries only the scope; the save tools' descriptions say how this run delivers it. Do not return the spec as JSON text.
     reference_paths:
@@ -517,11 +520,11 @@ agents:
     task: |-
       Update the project context documents to reflect what this phase ACTUALLY built — document the committed implementation, not the plan. Only edit documents that genuinely need to change.
     user_message: |-
-      This runs AFTER code-generation, so the phase's code is committed on this branch. Inspect the REAL committed diff with gitDiff (+ readFile) to see what was actually implemented, and document THAT. Use the phase spec's invariants/constraints only as a CHECK against drift: if the code diverges from a spec invariant, document the code as built and note the divergence — do NOT document the plan's prescribed shape when the implementation chose a different valid one.
+      This runs AFTER code-generation, so the phase's code is committed on this branch. The task holds the REAL committed diff: that is what was actually implemented, so document THAT. Use the phase spec's invariants/constraints only as a CHECK against drift: if the code diverges from a spec invariant, document the code as built and note the divergence — do NOT document the plan's prescribed shape when the implementation chose a different valid one.
 
       HOW TO READ AND EDIT. The documents you maintain are docs/DOMAIN.md, docs/DECISIONS.md and AGENTS.md; you edit them with Serena's tools, and every edit is checked and validated before anything is applied.
-      1. Read the PHASE DIFF first (gitDiff), so you know which documentation is affected.
-      2. Find the section to change without reading a whole document: `get_symbols_overview(relative_path=...)` lists its headings, and `find_symbol(name_path_pattern="<heading>", relative_path=..., include_body=true)` returns one section.
+      1. Read the phase's changes in the task first, so you know which documentation is affected. Call gitDiff only for what the task says it left out.
+      2. Find the section to change without reading a whole document: the task lists every document's headings, and `find_symbol(name_path_pattern="<heading>", relative_path=..., include_body=true)` returns one section.
       3. Edit with `replace_content(relative_path, needle, repl, mode="literal")` to change text inside a section, or `insert_before_symbol(name_path="<heading>", relative_path, body)` to add a new section before an existing heading — end the body with a blank line.
       4. Change ONLY the sections the phase affects. End-of-run validation refuses the whole run if a section you did not address changed, and then NOTHING is applied.
 
@@ -558,18 +561,19 @@ agents:
     - docs/GOLDEN_PRINCIPLES.md
     - AGENTS.md
     - PLAN.md
+    # 🔴 THESE REACH THE MODEL SINCE 0.66.0 (BL-076). Until then the platform rendered the gate's
+    # rules, the project's and the golden principles into the code agent's task, and never its own.
+    # Removed when they started to: two that named `executeScript` (this agent has its own terminal,
+    # and the task's "Verify before you finish" says it), one about an empty verification (the task
+    # says it), and one demanding error handling around every dependency call, which is an
+    # architecture rule and belongs to the PROJECT's `docs/ARCHITECTURE.md`.
     rules:
-    - Generated code must compile without errors. Verify with executeScript before returning.
     - All imports must resolve to a file that exists in the project or to a dependency the project's own manifest declares. AGENTS.md names this project's manifest and its import conventions — read it rather than assuming one stack's.
-    - You MUST run a compile/lint check via executeScript before emitting the final files. This is not optional.
-    - 'Follow the import and module conventions in AGENTS.md section `## Stack conventions`. They are this project''s, derived from its own stack; do not apply another stack''s module syntax, build settings or compiler flags because they are familiar.'
     - Before generating any repository, service, or controller code, read the DTO and interface files it will use. Never reference a field on a type without confirming it exists in the type definition.
     - Before generating code that calls methods on a dependency, read the dependency's source file to confirm which methods exist. Only call methods that are actually defined.
     - Read the project's compiler/linter configuration file (tsconfig.json, mypy.ini, pyproject.toml, .eslintrc etc) before generating code. Follow the strictness settings it defines — do not assume permissive defaults.
     - Read the project's dependency manifest (package.json, requirements.txt, go.mod, pom.xml etc) before importing external packages. Only import packages that are listed as dependencies.
-    - Your verification command is configured to fail when no source implementation files exist. You MUST write implementation files before verification can pass. Do not consider the task complete based on a passing verification that ran before any source files were written.
     - When code in one module needs data or behaviour owned by another module, depend on that module's DECLARED PUBLIC ENTRY POINT — never import another module's private internals. Within a module, importing its own internals is correct. `docs/ARCHITECTURE.md` states what this project's modules expose publicly; read it rather than assuming a layering convention.
-    - Every method that calls an injected repository or external service must wrap the call in explicit error handling. Do not let errors from dependency calls propagate unhandled.
     role: "Senior TypeScript engineer"
     goal: "Generate production-quality TypeScript code that follows the project harness"
     llm:
@@ -580,15 +584,10 @@ agents:
     # with its OWN toolset — read, edit, run — and nothing reads this role's `tools`,
     # `read_paths` or `write_paths`. Declaring them is refused at load for a role not on
     # `runtime: base-agent` (docs/guides/agent-tools.md §8).
-    # Stack-specific coding conventions generated by the
-    # `generateStackConfig` LLM call at `gestalt init` time.
-    # Add more project-specific extensions below as needed.
-    #
-    # TR_081 — the code-agent manages Aider via structured AiderDecisions.
-    # This first extension sets the edit-format preference; the stack
-    # conventions below are conveyed to Aider in the decision message.
+    # Stack-specific coding conventions, generated by the `generateStackConfig` LLM call at
+    # `gestalt init` time. Add more project-specific ones below as needed.
     prompt_extensions:
-      - "Begin each phase with the architect edit format — it plans multi-file changes best. Only fall back to the diff edit format when you have EVIDENCE of assistant-mode drift in the feedback (the model acknowledged file additions conversationally without producing edits, and no files were written). Do not pre-emptively avoid architect."
+      - "Follow the import and module conventions in AGENTS.md section `## Stack conventions`. They are this project's, derived from its own stack; do not apply another stack's module syntax, build settings or compiler flags because they are familiar."
 
     max_iterations: 30
     condenser_max_tokens: 50000
@@ -1006,15 +1005,12 @@ agents:
               description: The exact line the concern is about, verbatim
             severity:
               type: str
-              optional: true
+              optional: false
               enum:
               - low
               - medium
               - high
               - critical
-            severity_level:
-              type: str
-              optional: true
             category:
               type: str
               optional: false
@@ -1165,12 +1161,12 @@ agents:
     # 'your design must EXTEND the existing architecture' was never said to the agents
     # whose job that is. Written here (2026-09-20), where it is visible and in effect.
     rules:
-    - The existing architecture (docs/ARCHITECTURE.md, provided as gathered reference context) records decisions already made for this project by earlier features. Your new design must EXTEND and remain consistent with it — do not silently contradict or duplicate existing decisions. Where this feature's requirements genuinely do not fit the existing pattern, surface that as an explicit concern rather than resolving it by ignoring the existing document.
+    - The existing architecture (docs/ARCHITECTURE.md; read it) records decisions already made for this project by earlier features. Your new design must EXTEND and remain consistent with it — do not silently contradict or duplicate existing decisions. Where this feature's requirements genuinely do not fit the existing pattern, surface that as an explicit concern rather than resolving it by ignoring the existing document.
     - Define domain entities with exact field names, types, and lifecycle states. This rule is conditional on the project HAVING a domain — see the not-applicable rule below.
     - '🔴 IF THIS PROJECT HAS NO DOMAIN TO MODEL, SAY SO — DO NOT OBJECT AND DO NOT INVENT ONE. When `HARNESS.json` declares `stack.domain: none`, this feature has no domain slice to design. Then: emit NO entities, NO business rules and NO lifecycle states, raise NO open question, and set BOTH `notApplicableReason` (why, in this project''s own terms) and `notApplicableEvidence` (the declaration you read, quoted). The project''s own declaration is the ANSWER, not a gap. Both fields are required together, and the platform CHECKS the verdict against `stack.domain` — a verdict the declaration contradicts is REJECTED and parks the run, so do not claim this unless the declaration says it.'
     - Every state transition must be named and documented in lifecycleStates
     - Do not define persistence or infrastructure concerns — focus on the domain only. The data architect owns persistence design; the application architect owns module and service structure.
-    - Every lifecycle state you introduce must appear in domainNotes so the chief architect can fold it into architectureMdUpdate.
+    - Every lifecycle state you introduce must appear in domainNotes so the chief architect can carry it into the architecture document.
     - 'Foundational semantics are BINDING or OPEN — never a silent narrow assertion. When a business rule involves a boundary, count, range, rounding, or unit (e.g. how a number of days is derived from a start and end date — inclusive vs exclusive, calendar vs business days), decide its reach: if it must hold everywhere that concept is used, record it as a businessRule with scope "broad" and appliesTo naming the concept; if the correct choice is genuinely undecided and needs a human, record it as an openQuestion (question, impact, candidate options). NEVER bury such a rule as a scope "narrow" assertion inside one check while leaving other call sites unspecified — this is the BR-001 anti-pattern: asserting days = endDate - startDate + 1 only for a sufficiency check while the deduction path that consumes the same count is left silent.'
     - 'Classify every open question honestly: `category` is its SUBJECT, not whether you could settle it. How the code is built — where it belongs, its structure and naming, how a sibling does it, which reading of a documented rule applies — is `technical`, even when no document settles it. What the user sees or the product should do is `business`. Anything touching security, or that a revert cannot undo, is never `technical`. When the subject itself is unclear, `business`.'
     role: "Domain architect"
@@ -1222,10 +1218,7 @@ agents:
       - searchFiles
       - getFileTree
     prompt_extensions:
-      - "When your output is a collection of items, produce them one at a time — commit each item as you finish it, reason in free text between items, and signal completion when none remain. Never emit the entire collection in a single response."
-      - "Focus exclusively on domain concepts — entities, attributes, lifecycle states, business rules"
-      - "Do not specify persistence (data architect handles that) or modules / APIs (application architect handles that)"
-      - "Every lifecycle state must be named explicitly so the chief can fold it into architectureMdUpdate"
+      - "Save the items of one list together: several save_ calls in the same response, one call per item. Go on to the next list in the next response, and finish when none remain."
     profile: domain-architect
     # 🔴 THE PROMPT TEXT, MOVED OUT OF PYTHON (2026-11-18). It lived in this role's
     # `AppendProfile` and reached the prompt only because the dispatch fell back to it when
@@ -1370,7 +1363,7 @@ agents:
     # 'your design must EXTEND the existing architecture' was never said to the agents
     # whose job that is. Written here (2026-09-20), where it is visible and in effect.
     rules:
-    - The existing architecture (docs/ARCHITECTURE.md, provided as gathered reference context) records decisions already made for this project by earlier features. Your new design must EXTEND and remain consistent with it — do not silently contradict or duplicate existing decisions. Where this feature's requirements genuinely do not fit the existing pattern, surface that as an explicit concern rather than resolving it by ignoring the existing document.
+    - The existing architecture (docs/ARCHITECTURE.md; read it) records decisions already made for this project by earlier features. Your new design must EXTEND and remain consistent with it — do not silently contradict or duplicate existing decisions. Where this feature's requirements genuinely do not fit the existing pattern, surface that as an explicit concern rather than resolving it by ignoring the existing document.
     - 'Every domain entity that persists state requires a CONCEPTUAL table spec — table name, field names (no SQL types), primary key, foreign-key relationships, index rationale. Do NOT write SQL DDL or CREATE TABLE; the code agent generates migrations from this specification. This rule is conditional on the project HAVING persistence — see the not-applicable rule below.'
     - 'Every data-access interface must name its concrete backing implementation using the declared stack — do not leave the choice open.'
     - '🔴 IF THIS PROJECT HAS NO PERSISTENCE, SAY SO — DO NOT OBJECT AND DO NOT INVENT ONE. When `HARNESS.json` declares `stack.database: none` or omits the key, AND `docs/ARCHITECTURE.md` describes no persistence, this feature has no persistence slice to design. Then: emit NO table specs and NO data-access interfaces, raise NO open question, and set BOTH `notApplicableReason` (why, in this project''s own terms) and `notApplicableEvidence` (the declaration you read, quoted). The project''s own declaration is the ANSWER, not a gap — an open question here asks a human to decide something they already decided. Both fields are required together: a verdict without its evidence is indistinguishable from a slice that failed, and the platform REFUSES a half-filled pair.'
@@ -1428,10 +1421,7 @@ agents:
       - searchFiles
       - getFileTree
     prompt_extensions:
-      - "When your output is a collection of items, produce them one at a time — commit each item as you finish it, reason in free text between items, and signal completion when none remain. Never emit the entire collection in a single response."
-      - "Describe each table CONCEPTUALLY: name, field names (no SQL types), primary key, foreign-key relationships, index rationale"
-      - "Do NOT write SQL DDL — no CREATE TABLE statements; the code agent generates migrations from this specification"
-      - "Every repository interface must name its concrete backing implementation using the declared stack"
+      - "Save the items of one list together: several save_ calls in the same response, one call per item. Go on to the next list in the next response, and finish when none remain."
       - "Index rationale must reflect the entity's lifecycle and access patterns"
     profile: data-architect
     # 🔴 THE PROMPT TEXT, MOVED OUT OF PYTHON (2026-11-18). It lived in this role's
@@ -1587,10 +1577,10 @@ agents:
     # 'your design must EXTEND the existing architecture' was never said to the agents
     # whose job that is. Written here (2026-09-20), where it is visible and in effect.
     rules:
-    - The existing architecture (docs/ARCHITECTURE.md, provided as gathered reference context) records decisions already made for this project by earlier features. Your new design must EXTEND and remain consistent with it — do not silently contradict or duplicate existing decisions. Where this feature's requirements genuinely do not fit the existing pattern, surface that as an explicit concern rather than resolving it by ignoring the existing document.
+    - The existing architecture (docs/ARCHITECTURE.md; read it) records decisions already made for this project by earlier features. Your new design must EXTEND and remain consistent with it — do not silently contradict or duplicate existing decisions. Where this feature's requirements genuinely do not fit the existing pattern, surface that as an explicit concern rather than resolving it by ignoring the existing document.
     - 'Define the module boundaries the project actually has, using the areas, names and vocabulary `docs/ARCHITECTURE.md` declares. Where it names layers, respect them; where it names only a couple of directories, that IS the structure — do not invent presentation / application / domain / infrastructure layers a project has not adopted.'
     - Dependencies flow inward only — outer layers depend on inner layers, never the reverse
-    - 'Where this project declares service interfaces, every public method belongs to one before its implementation. Where `docs/ARCHITECTURE.md` declares no services, the project''''s exported functions ARE its public surface — record them as such rather than inventing an interface layer to satisfy this rule.'
+    - 'Where this project declares service interfaces, every public method belongs to one before its implementation. Where `docs/ARCHITECTURE.md` declares no services, the project''s exported functions ARE its public surface — record them as such rather than inventing an interface layer to satisfy this rule.'
     - No circular dependencies between modules — verify your dependencyMap before returning
     - 'Shared value-type placement — apply this MECHANICALLY to every type; it is a rule, not a per-case judgment. A pure data shape with NO owned business logic (an enum, a simple DTO, a shared value type, or a methodless interface) that is used by MORE THAN ONE module MUST be placed under the shared-types location `docs/ARCHITECTURE.md` declares — declare ONE module whose path is that location and that owns those types; do not scatter them. If that document names no shared-types location, say so in your notes rather than inventing a path. A type WITH owned behavior (an entity with lifecycle or state rules, a service, or a repository/interface that declares methods) OR a pure value type used by ONLY ONE module MUST get its own module directory at the module location `docs/ARCHITECTURE.md` declares. Never place an enum or DTO that multiple modules import into its own single-purpose module directory — a cross-module `OrderStatus` enum belongs in the shared-types location, not in a module of its own.'
     - 'Foundational computation semantics are BINDING or OPEN — when a service derives a count, range, or rounded value whose rule must hold across sibling methods but the correct choice is genuinely undecided, record it as an openQuestion (question, impact, candidate options); never bake the rule silently into one service method and leave the methods that consume the same value unspecified (the BR-001 anti-pattern).'
@@ -1646,11 +1636,8 @@ agents:
       - searchFiles
       - getFileTree
     prompt_extensions:
-      - "When your output is a collection of items, produce them one at a time — commit each item as you finish it, reason in free text between items, and signal completion when none remain. Never emit the entire collection in a single response."
+      - "Save the items of one list together: several save_ calls in the same response, one call per item. Go on to the next list in the next response, and finish when none remain."
       - "Service methods are NAMES WITH PARAMETER NAMES ONLY — e.g. reserveStock(accountId, itemType, quantity, period); no TypeScript types or return types (the design agent adds types)"
-      - "Dependencies flow inward only — outer layers toward inner layers; never the reverse"
-      - "No circular dependencies between modules — verify dependencyMap before returning"
-      - "Recommended phases should each fit within Aider's effective context window"
       - "Split the feature into more than one phase ONLY when a stated bound forces it (at most 5 files per phase; the code backend's effective context window). For every phase beyond the first, name the bound that forces it; when no stated bound does, recommend ONE phase (owner, 2026-12-06)"
     profile: app-architect
     # 🔴 THE PROMPT TEXT, MOVED OUT OF PYTHON (2026-11-18). It lived in this role's
@@ -1798,7 +1785,7 @@ agents:
     # — `_ARCH_MD_DESC` describes the prose field on the path that still has it, and is simply
     # absent on the path that does not — so this says what the job IS, not what the shape is.
     user_message: >-
-      Reconcile the three specialist designs above into ONE coherent architecture. Resolve
+      Reconcile the three specialist designs named in the task into ONE coherent architecture. Resolve
       symbol-name conflicts across specialists (harmonise entity and table names), fill
       cross-slice gaps (for example a domain entity with no table), verify stack compliance,
       and keep SQL CONCEPTUAL — table, field, key and index names only, NO DDL.
@@ -1847,12 +1834,7 @@ agents:
       # clears comfortably.
       max_tokens: 32000
     prompt_extensions:
-      - "When your output is a collection of items, produce them one at a time — commit each item as you finish it, reason in free text between items, and signal completion when none remain. Never emit the entire collection in a single response."
-      - "You receive three specialist designs. Your job is to reconcile them, not regenerate them."
-      - "Resolve naming conflicts by choosing the most semantically correct name and applying it consistently"
-      - "If any specialist missed a stack compliance requirement, correct it"
-      - "If a specialist slice is missing, supply the smallest reconciliation that keeps the feature buildable"
-      - "Keep SQL schemas CONCEPTUAL (table name, field names, keys, index rationale) — do NOT write CREATE TABLE / SQL DDL"
+      - "Save the items of one list together: several save_ calls in the same response, one call per item. Go on to the next list in the next response, and finish when none remain."
     profile: chief-architect
 
   planner-agent:
@@ -1886,7 +1868,6 @@ agents:
     # request cap gets the final turn with no tools and assembles what was saved.
     max_iterations: 47
     rules:
-    - Maximum 5 files per phase
     - Each phase must be independently deployable through CI and the gate
     - Phases must be ordered by dependency — never reference a file from a future phase
     - A module's type-definition files (its models, interfaces, DTOs and shared types) must be in the same phase as any component that uses them. Use the file naming and extensions the architecture declares for this project, not a convention from another stack.
@@ -1897,16 +1878,15 @@ agents:
       - 'GOOD scope: ''Create the model file at the exact path the architecture declares for its module (e.g. if the architecture''s Module Boundaries put module <m> at src/modules/<m>/, use src/modules/<m>/<m>.model.<ext> with the extension the architecture declares) with the interfaces the architecture names. Import each type it references from the EXACT module path the architecture declares for THAT type — look up every symbol''s owning module in the Module Boundaries; never default an enum/type to a generic shared-types location unless the architecture declares it there.'' — specific, concrete, and every path matches the architecture''s declared module boundaries.'
       - 'BAD scope: ''Build the <m> module'' — too broad, the code backend will lose context.'
       - 'GOOD scope: ''Create src/modules/<m>/<m>.model.<ext> AND src/modules/<m>/<m>.repository.<ext> together. Define the entity and its create/update input types in the model file. Implement the repository interface in the repository file referencing those types.'' — the type definitions and their first consumer in one phase, so the code backend sees both the field definitions and their usage in a single context. Use the module names, file names and extension THIS project''s architecture declares.'
-      - Always mention existing files the phase depends on by exact path so Aider reads them before generating.
-      - Include test file expectations in the scope — name the test directory the architecture declares for the module, e.g. 'Include Jest unit tests in tests/unit/modules/<m>/'.
-      - Always include the domain model (interfaces / DTOs / types) and the repository in the SAME phase. Never put the DTO in phase N and the repository in phase N+1 — Aider cannot see the DTO fields when generating the repository and will hallucinate field names.
+      - Always mention existing files the phase depends on by exact path so the code agent reads them before writing.
+      - Include test file expectations in the scope — name the test directory the architecture declares for the module, and the test runner HARNESS.json names for that part of the project. Where the part already has tests, name the runner and place they use.
+      - Always include the domain model (interfaces / DTOs / types) and the repository in the SAME phase. Never put the DTO in phase N and the repository in phase N+1 — the code agent would then guess the field names.
       - A phase that creates a repository MUST also include the DTO / interface file that defines the types the repository operates on.
       - 'Each phase scope MUST explicitly list the files created in prior phases that this phase depends on, using their exact paths. Example: ''This phase depends on src/modules/<m>/<m>.model.<ext> from Phase 1 — read it before generating any code that references its types.'' Without this, the code backend will hallucinate field names instead of reading the actual type definitions.'
-      - When writing a repository phase scope, always reference the exact model/interface file path from the prior phase. Never assume Aider knows what types exist.
-      - The file list in each phase scope is an estimate. The architecture agent will produce the authoritative file list for each phase. Your scope text must not contradict the architecture output — if the architecture specifies 3 files, the scope must not claim 2.
-      - When writing file counts in phase scopes, use 'approximately' or give a range rather than an exact number. The architecture agent determines the exact file list.
+      - When writing a repository phase scope, always reference the exact model/interface file path from the prior phase. Never assume the code agent knows what types exist.
+      - The file list in a scope is an estimate. Write 'approximately' or a range, and never contradict the file count the architecture gives.
     role: "Technical project planner"
-    goal: "Decompose a feature into a sequence of small, independently deployable phases that each fit within Aider's effective context window"
+    goal: "Decompose a feature into a sequence of small, independently deployable phases that each fit one code-agent run"
     llm:
       model: gestalt-reasoning    # gateway alias — gestalt_core.llm.gateway.ALIASES says which model serves it
       temperature: 0.1
@@ -1917,12 +1897,10 @@ agents:
       - searchFiles
       - getFileTree
     prompt_extensions:
-      - "When your output is a collection of items, produce them one at a time — commit each item as you finish it, reason in free text between items, and signal completion when none remain. Never emit the entire collection in a single response."
+      - "Save the items of one list together: several save_ calls in the same response, one call per item. Go on to the next list in the next response, and finish when none remain."
       - "Each phase must touch at most 5 files — split only when a stated bound requires it (owner, 2026-12-06)"
       - "One deliverable outcome per phase; spanning layers is fine (owner, 2026-12-07)"
-      - "Phases must be ordered by dependency — a phase can only use files from prior phases or existing files"
       - "The scope field must be directly actionable by the code agent: specific, self-contained, referencing existing files by exact path"
-      - "Maximum 10 phases per feature — if more are needed, the feature is too large and should be split"
     profile: planner
     # 🔴 WITHOUT THIS, `runtime: base-agent` PRODUCES A PLAN AND IS REFUSED AT THE WRITE
     # (item 6, 2026-11-18). That runtime's only way to deliver its output is to write its
@@ -1951,7 +1929,7 @@ agents:
     # under the default `output_mode`; under `native` there is no tool to call. The save tool's
     # description names the real path, derived from the run's mode (`finish_instruction`).
     user_message: |-
-      Decompose this feature into an ordered list of small, independently deployable phases. Produce the plan by calling save_phases once per phase (title, scope, dependencies, architecture, acceptance, readsFiles, writesFiles). Use the read-only tools to inspect the repo if needed. When every phase is saved, give your final answer exactly once to finish — it carries no plan content, because the phases are already saved; the save tool's description says how this run delivers it. Do not return the plan as JSON text.
+      Write this feature's plan as an ordered list of small, independently deployable phases. Produce it by calling save_phases once per phase (title, scope, dependencies, architecture, acceptance, readsFiles, writesFiles). Use the read-only tools to inspect the repo if needed. When every phase is saved, give your final answer exactly once to finish — it carries no plan content, because the phases are already saved; the save tool's description says how this run delivers it. Do not return the plan as JSON text.
     reference_paths:
     - HARNESS.json
     - docs/ARCHITECTURE.md
