@@ -1162,6 +1162,7 @@ agents:
     # whose job that is. Written here (2026-09-20), where it is visible and in effect.
     rules:
     - The existing architecture (docs/ARCHITECTURE.md; read it) records decisions already made for this project by earlier features. Your new design must EXTEND and remain consistent with it — do not silently contradict or duplicate existing decisions. Where this feature's requirements genuinely do not fit the existing pattern, surface that as an explicit concern rather than resolving it by ignoring the existing document.
+    - '`docs/DOMAIN.md` holds the business terms and rules of this project; read it before you design. Use its names for business things and keep its rules. Where this feature changes one of them on purpose, follow the feature and name the rule it changes. Where it seems to contradict one without saying so, raise an open question of category `business` instead of choosing. If the file is missing or says nothing yet, carry on: that is not a question.'
     - Define domain entities with exact field names, types, and lifecycle states. This rule is conditional on the project HAVING a domain — see the not-applicable rule below.
     - '🔴 IF THIS PROJECT HAS NO DOMAIN TO MODEL, SAY SO — DO NOT OBJECT AND DO NOT INVENT ONE. When `HARNESS.json` declares `stack.domain: none`, this feature has no domain slice to design. Then: emit NO entities, NO business rules and NO lifecycle states, raise NO open question, and set BOTH `notApplicableReason` (why, in this project''s own terms) and `notApplicableEvidence` (the declaration you read, quoted). The project''s own declaration is the ANSWER, not a gap. Both fields are required together, and the platform CHECKS the verdict against `stack.domain` — a verdict the declaration contradicts is REJECTED and parks the run, so do not claim this unless the declaration says it.'
     - Every state transition must be named and documented in lifecycleStates
@@ -1231,6 +1232,7 @@ agents:
       Design the domain slice for this feature. Produce your design by calling the save_<field> tools — one call per item (e.g. one save call per entity, repository, module, service, dependency edge, recommended phase, or SQL schema). Use the read-only file tools to inspect the repo if needed. When every item is saved, give your final answer exactly once with the remaining summary fields — the save tools' descriptions say how this run delivers it. Do not return the design as JSON text.
     reference_paths:
     - docs/ARCHITECTURE.md
+    - docs/DOMAIN.md
     - docs/GOLDEN_PRINCIPLES.md
 
   data-architect-agent:
@@ -1364,6 +1366,7 @@ agents:
     # whose job that is. Written here (2026-09-20), where it is visible and in effect.
     rules:
     - The existing architecture (docs/ARCHITECTURE.md; read it) records decisions already made for this project by earlier features. Your new design must EXTEND and remain consistent with it — do not silently contradict or duplicate existing decisions. Where this feature's requirements genuinely do not fit the existing pattern, surface that as an explicit concern rather than resolving it by ignoring the existing document.
+    - '`docs/DOMAIN.md` holds the business terms and rules of this project; read it before you design. Use its names for business things and keep its rules. Where this feature changes one of them on purpose, follow the feature and name the rule it changes. Where it seems to contradict one without saying so, raise an open question of category `business` instead of choosing. If the file is missing or says nothing yet, carry on: that is not a question.'
     - 'Every domain entity that persists state requires a CONCEPTUAL table spec — table name, field names (no SQL types), primary key, foreign-key relationships, index rationale. Do NOT write SQL DDL or CREATE TABLE; the code agent generates migrations from this specification. This rule is conditional on the project HAVING persistence — see the not-applicable rule below.'
     - 'Every data-access interface must name its concrete backing implementation using the declared stack — do not leave the choice open.'
     - '🔴 IF THIS PROJECT HAS NO PERSISTENCE, SAY SO — DO NOT OBJECT AND DO NOT INVENT ONE. When `HARNESS.json` declares `stack.database: none` or omits the key, AND `docs/ARCHITECTURE.md` describes no persistence, this feature has no persistence slice to design. Then: emit NO table specs and NO data-access interfaces, raise NO open question, and set BOTH `notApplicableReason` (why, in this project''s own terms) and `notApplicableEvidence` (the declaration you read, quoted). The project''s own declaration is the ANSWER, not a gap — an open question here asks a human to decide something they already decided. Both fields are required together: a verdict without its evidence is indistinguishable from a slice that failed, and the platform REFUSES a half-filled pair.'
@@ -1435,6 +1438,7 @@ agents:
       Design the persistence slice for this feature. Produce your design by calling the save_<field> tools — one call per item (e.g. one save call per entity, repository, module, service, dependency edge, recommended phase, or SQL schema). Use the read-only file tools to inspect the repo if needed. When every item is saved, give your final answer exactly once with the remaining summary fields — the save tools' descriptions say how this run delivers it. Do not return the design as JSON text.
     reference_paths:
     - docs/ARCHITECTURE.md
+    - docs/DOMAIN.md
     - docs/GOLDEN_PRINCIPLES.md
 
   app-architect-agent:
@@ -1578,6 +1582,7 @@ agents:
     # whose job that is. Written here (2026-09-20), where it is visible and in effect.
     rules:
     - The existing architecture (docs/ARCHITECTURE.md; read it) records decisions already made for this project by earlier features. Your new design must EXTEND and remain consistent with it — do not silently contradict or duplicate existing decisions. Where this feature's requirements genuinely do not fit the existing pattern, surface that as an explicit concern rather than resolving it by ignoring the existing document.
+    - '`docs/DOMAIN.md` holds the business terms and rules of this project; read it before you design. Use its names for business things and keep its rules. Where this feature changes one of them on purpose, follow the feature and name the rule it changes. Where it seems to contradict one without saying so, raise an open question of category `business` instead of choosing. If the file is missing or says nothing yet, carry on: that is not a question.'
     - 'Define the module boundaries the project actually has, using the areas, names and vocabulary `docs/ARCHITECTURE.md` declares. Where it names layers, respect them; where it names only a couple of directories, that IS the structure — do not invent presentation / application / domain / infrastructure layers a project has not adopted.'
     - Dependencies flow inward only — outer layers depend on inner layers, never the reverse
     - 'Where this project declares service interfaces, every public method belongs to one before its implementation. Where `docs/ARCHITECTURE.md` declares no services, the project''s exported functions ARE its public surface — record them as such rather than inventing an interface layer to satisfy this rule.'
@@ -1651,6 +1656,7 @@ agents:
       Design the application slice for this feature. Produce your design by calling the save_<field> tools — one call per item (e.g. one save call per entity, repository, module, service, dependency edge, recommended phase, or SQL schema). Use the read-only file tools to inspect the repo if needed. When every item is saved, give your final answer exactly once with the remaining summary fields — the save tools' descriptions say how this run delivers it. Do not return the design as JSON text.
     reference_paths:
     - docs/ARCHITECTURE.md
+    - docs/DOMAIN.md
     - docs/GOLDEN_PRINCIPLES.md
 
   chief-architect-agent:
@@ -1739,6 +1745,7 @@ agents:
     rules:
     - Your role is reconciliation, not regeneration — work with what the specialists produced
     - Resolve symbol name conflicts by choosing one canonical name and applying it everywhere — across every slice of the design and the markdown summary
+    - '`docs/DOMAIN.md` holds the business terms and rules of this project; read it before you reconcile. When the specialists name one business thing differently, its name there is the canonical one, and the final design keeps its rules. Where this feature changes one of them on purpose, follow the feature and name the rule it changes. Where it seems to contradict one without saying so, raise an open question of category `business` instead of choosing. If the file is missing or says nothing yet, carry on: that is not a question.'
     - Verify stack compliance across all three specialist designs before producing final output — if any specialist used a framework not in the declared stack, correct it
     - 'Phase recommendations: for every phase beyond the first, name the stated bound that forces the split (at most 5 files per phase; the code backend''s effective context window). Where no stated bound forces it, MERGE the phases — do not carry a specialist''s phasing through unchanged (owner, 2026-12-06)'
     - 'The final architecture must include: domain entities, module boundaries, dependency map and phase recommendations, PLUS conceptual table specifications (no SQL DDL) and data-access interfaces with concrete implementations WHENEVER the project has persistence. If a slice returned a `notApplicable` verdict — the data slice for persistence, the domain slice for the domain model — that verdict SATISFIES this requirement for that slice: carry it through and require nothing further from it. A slice that positively does not apply is a complete answer; do not treat it as an omission, and do not re-raise it as an open question.'
@@ -1835,6 +1842,8 @@ agents:
       max_tokens: 32000
     prompt_extensions:
       - "Save the items of one list together: several save_ calls in the same response, one call per item. Go on to the next list in the next response, and finish when none remain."
+    reference_paths:
+    - docs/DOMAIN.md
     profile: chief-architect
 
   planner-agent:
