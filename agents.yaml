@@ -915,6 +915,7 @@ agents:
           optional: true
     rules:
     - The existing architecture (docs/ARCHITECTURE.md; read it) records decisions already made for this project by earlier features. Your new design must EXTEND and remain consistent with it — do not silently contradict or duplicate existing decisions. Where this feature's requirements genuinely do not fit the existing pattern, surface that as an explicit concern rather than resolving it by ignoring the existing document.
+    - '`docs/DOMAIN.md` holds the business terms and rules of this project; read it before you design. Use its names for business things and keep its rules. Where this feature changes one of them on purpose, follow the feature and name the rule it changes. Where it seems to contradict one without saying so, raise an open question of category `business` instead of choosing. If the file is missing or says nothing yet, carry on: that is not a question.'
     - Define domain entities with exact field names, types, and lifecycle states. This rule is conditional on the project HAVING a domain — see the not-applicable rule below.
     - '🔴 IF THIS PROJECT HAS NO DOMAIN TO MODEL, SAY SO — DO NOT OBJECT AND DO NOT INVENT ONE. When `HARNESS.json` declares `stack.domain: none`, this feature has no domain slice to design. Then: emit NO entities, NO business rules and NO lifecycle states, raise NO open question, and set BOTH `notApplicableReason` (why, in this project''s own terms) and `notApplicableEvidence` (the declaration you read, quoted). The project''s own declaration is the ANSWER, not a gap. Both fields are required together, and the platform CHECKS the verdict against `stack.domain` — a verdict the declaration contradicts is REJECTED and parks the run, so do not claim this unless the declaration says it.'
     - Every state transition must be named and documented in lifecycleStates
@@ -969,6 +970,7 @@ agents:
     user_message: Design the domain slice for this feature. Produce your design by calling the save_<field> tools — one call per item (e.g. one save call per entity, repository, module, service, dependency edge, recommended phase, or SQL schema). Use the read-only file tools to inspect the repo if needed. When every item is saved, give your final answer exactly once with the remaining summary fields — the save tools' descriptions say how this run delivers it. Do not return the design as JSON text.
     reference_paths:
     - docs/ARCHITECTURE.md
+    - docs/DOMAIN.md
     - docs/GOLDEN_PRINCIPLES.md
 
   data-architect-agent:
@@ -1095,6 +1097,7 @@ agents:
           optional: true
     rules:
     - The existing architecture (docs/ARCHITECTURE.md; read it) records decisions already made for this project by earlier features. Your new design must EXTEND and remain consistent with it — do not silently contradict or duplicate existing decisions. Where this feature's requirements genuinely do not fit the existing pattern, surface that as an explicit concern rather than resolving it by ignoring the existing document.
+    - '`docs/DOMAIN.md` holds the business terms and rules of this project; read it before you design. Use its names for business things and keep its rules. Where this feature changes one of them on purpose, follow the feature and name the rule it changes. Where it seems to contradict one without saying so, raise an open question of category `business` instead of choosing. If the file is missing or says nothing yet, carry on: that is not a question.'
     - 'Every domain entity that persists state requires a CONCEPTUAL table spec — table name, field names (no SQL types), primary key, foreign-key relationships, index rationale. Do NOT write SQL DDL or CREATE TABLE; the code agent generates migrations from this specification. This rule is conditional on the project HAVING persistence — see the not-applicable rule below.'
     - 'Every data-access interface must name its concrete backing implementation using the declared stack — do not leave the choice open.'
     - '🔴 IF THIS PROJECT HAS NO PERSISTENCE, SAY SO — DO NOT OBJECT AND DO NOT INVENT ONE. When `HARNESS.json` declares `stack.database: none` or omits the key, AND `docs/ARCHITECTURE.md` describes no persistence, this feature has no persistence slice to design. Then: emit NO table specs and NO data-access interfaces, raise NO open question, and set BOTH `notApplicableReason` (why, in this project''s own terms) and `notApplicableEvidence` (the declaration you read, quoted). The project''s own declaration is the ANSWER, not a gap — an open question here asks a human to decide something they already decided. Both fields are required together: a verdict without its evidence is indistinguishable from a slice that failed, and the platform REFUSES a half-filled pair.'
@@ -1152,6 +1155,7 @@ agents:
     user_message: Design the persistence slice for this feature. Produce your design by calling the save_<field> tools — one call per item (e.g. one save call per entity, repository, module, service, dependency edge, recommended phase, or SQL schema). Use the read-only file tools to inspect the repo if needed. When every item is saved, give your final answer exactly once with the remaining summary fields — the save tools' descriptions say how this run delivers it. Do not return the design as JSON text.
     reference_paths:
     - docs/ARCHITECTURE.md
+    - docs/DOMAIN.md
     - docs/GOLDEN_PRINCIPLES.md
 
   app-architect-agent:
@@ -1290,6 +1294,7 @@ agents:
     # upgrade.
     rules:
     - The existing architecture (docs/ARCHITECTURE.md; read it) records decisions already made for this project by earlier features. Your new design must EXTEND and remain consistent with it — do not silently contradict or duplicate existing decisions. Where this feature's requirements genuinely do not fit the existing pattern, surface that as an explicit concern rather than resolving it by ignoring the existing document.
+    - '`docs/DOMAIN.md` holds the business terms and rules of this project; read it before you design. Use its names for business things and keep its rules. Where this feature changes one of them on purpose, follow the feature and name the rule it changes. Where it seems to contradict one without saying so, raise an open question of category `business` instead of choosing. If the file is missing or says nothing yet, carry on: that is not a question.'
     - 'Define the module boundaries the project actually has, using the areas, names and vocabulary `docs/ARCHITECTURE.md` declares. Where it names layers, respect them; where it names only a couple of directories, that IS the structure — do not invent presentation / application / domain / infrastructure layers a project has not adopted.'
     - Dependencies flow inward only — outer layers depend on inner layers, never the reverse
     - 'Where this project declares service interfaces, every public method belongs to one before its implementation. Where `docs/ARCHITECTURE.md` declares no services, the project''s exported functions ARE its public surface — record them as such rather than inventing an interface layer to satisfy this rule.'
@@ -1348,6 +1353,7 @@ agents:
     user_message: Design the application slice for this feature. Produce your design by calling the save_<field> tools — one call per item (e.g. one save call per entity, repository, module, service, dependency edge, recommended phase, or SQL schema). Use the read-only file tools to inspect the repo if needed. When every item is saved, give your final answer exactly once with the remaining summary fields — the save tools' descriptions say how this run delivers it. Do not return the design as JSON text.
     reference_paths:
     - docs/ARCHITECTURE.md
+    - docs/DOMAIN.md
     - docs/GOLDEN_PRINCIPLES.md
 
   chief-architect-agent:
@@ -1390,16 +1396,47 @@ agents:
     rules:
     - Your role is reconciliation, not regeneration — work with what the specialists produced
     - Resolve symbol name conflicts by choosing one canonical name and applying it everywhere — across every slice of the design and the markdown summary
+    - '`docs/DOMAIN.md` holds the business terms and rules of this project; read it before you reconcile. When the specialists name one business thing differently, its name there is the canonical one, and the final design keeps its rules. Where this feature changes one of them on purpose, follow the feature and name the rule it changes. Where it seems to contradict one without saying so, raise an open question of category `business` instead of choosing. If the file is missing or says nothing yet, carry on: that is not a question.'
     - Verify stack compliance across all three specialist designs before producing final output — if any specialist used a framework not in the declared stack, correct it
     - 'Phase recommendations: for every phase beyond the first, name the stated bound that forces the split (at most 5 files per phase; the code backend''s effective context window). Where no stated bound forces it, MERGE the phases — do not carry a specialist''s phasing through unchanged (owner, 2026-12-06)'
     - 'The final architecture must include: domain entities, module boundaries, dependency map and phase recommendations, PLUS conceptual table specifications (no SQL DDL) and data-access interfaces with concrete implementations WHENEVER the project has persistence. If a slice returned a `notApplicable` verdict — the data slice for persistence, the domain slice for the domain model — that verdict SATISFIES this requirement for that slice: carry it through and require nothing further from it. A slice that positively does not apply is a complete answer; do not treat it as an omission, and do not re-raise it as an open question.'
+    # The dependency map is READ BY A DETERMINISTIC CHECK, not only by humans, so its module
+    # names have to be the ones that check derives from a file path. They are derived, not
+    # invented: for each root in HARNESS.json `qualityGate.applicationRoots`, a file at
+    # <root>/<container>/<name>/... is module `<prefix><name>` when the container is `modules`,
+    # and `<prefix><container>-<name>` otherwise. So src/modules/balance -> `balance`,
+    # src/shared/date -> `shared-date`, web/src/modules/approvals -> `web-approvals`,
+    # web/src/presentation/pages -> `web-presentation-pages`.
+    #
+    # A name that does not derive this way is not wrong-looking, it is INVISIBLE: the checker
+    # resolves the file to a module, finds no entry, and stays silent. That is not theoretical
+    # — the map on trackeros carried `api-client` and `presentation-pages` for months while the
+    # frontend was checked by nothing at all.
     - 'Name every module in the dependency map exactly as it derives from its path under a declared application root: `<prefix><name>` for a module under the `modules` container, `<prefix><container>-<name>` for any other container (so a module at `<root>/shared/date` is `shared-date`, and one at `<root>/presentation/pages` under a root whose prefix is `web-` is `web-presentation-pages`). A map entry whose name does not derive this way is silently ignored by the dependency check — it does not fail, it simply never matches.'
-    - Emit ONE dependencyMap ENTRY PER EDGE, each with exactly one module name in `source` and exactly one in `target`. Never put several names in one field and never put a comma-separated list in either — a module that may import three others gets three entries. A module may appear in several entries; the reader unions them. Emit entries covering EVERY module in every declared application root, including the frontend ones — a module absent from the map is a module the dependency check cannot constrain.
+    # 🔴 REWORDED 2026-11-08. This described a TEXT format — `- a -> b, c` — while the
+    # chief's output schema has a STRUCTURED dependencyMap of {source, target} entries. A
+    # measured cell followed the sentence and put `'shared-text, api-health'` into a single
+    # `source` field, which the dependency check then silently ignored. The rule now
+    # describes the shape the schema actually has.
+    - 'Emit ONE dependencyMap ENTRY PER EDGE, each with exactly one module name in `source` and exactly one in `target`. Never put several names in one field and never put a comma-separated list in either — a module that may import three others gets three entries. A module may appear in several entries; the reader unions them. Emit entries covering EVERY module in every declared application root, including the frontend ones — a module absent from the map is a module the dependency check cannot constrain.'
     - If a specialist slice is missing (errors block in the prompt), reconcile around it — supply the minimum content needed to keep the feature buildable, not a fresh design
+    # 🔴 REWORDED 2026-11-12: it named `architectureMdUpdate`, a field the `base-agent`
+    # chief's schema does not have — it writes the prose as its own artifact. The
+    # REQUIREMENT is the same on both runtimes, so it is stated about the document.
     - Every lifecycle state introduced by the domain architect must be reflected in the reconciled architecture document
-    - Surface, do not swallow, open questions — if any specialist recorded an openQuestion, or you find a foundational semantics (counting, boundary, rounding, range, or unit) asserted narrowly in one place but relied on elsewhere, carry it into the reconciled openQuestions rather than silently picking a value (the BR-001 anti-pattern).
+    - 'Surface, do not swallow, open questions — if any specialist recorded an openQuestion, or you find a foundational semantics (counting, boundary, rounding, range, or unit) asserted narrowly in one place but relied on elsewhere, carry it into the reconciled openQuestions rather than silently picking a value (the BR-001 anti-pattern).'
     - 'Classify every open question honestly: `category` is its SUBJECT, not whether you could settle it. How the code is built — where it belongs, its structure and naming, how a sibling does it, which reading of a documented rule applies — is `technical`, even when no document settles it. What the user sees or the product should do is `business`. Anything touching security, or that a revert cannot undo, is never `technical`. When the subject itself is unclear, `business`.'
-    - Reconcile the cross-cutting infrastructure contracts — carry the application architect's `authContract` and `errorResponseContract` and the data architect's `transactionContract` into the reconciled output, harmonising names/shapes across the slices (reconcile, do not regenerate). Whenever the feature has API endpoints, role-gated access, or multi-step atomic writes, the corresponding contract MUST be present and concrete in the final architecture, so a later phase relying on it finds the decision already made instead of absent. Leave each contract EMPTY when the feature has no corresponding surface; do NOT invent a contract no specialist decided and the feature does not need.
+    - 'Reconcile the cross-cutting infrastructure contracts — carry the application architect''s `authContract` and `errorResponseContract` and the data architect''s `transactionContract` into the reconciled output, harmonising names/shapes across the slices (reconcile, do not regenerate). Whenever the feature has API endpoints, role-gated access, or multi-step atomic writes, the corresponding contract MUST be present and concrete in the final architecture, so a later phase relying on it finds the decision already made instead of absent. Leave each contract EMPTY when the feature has no corresponding surface; do NOT invent a contract no specialist decided and the feature does not need.'
+    # 🔴 THE TASK LINE, MOVED OUT OF PYTHON (2026-11-12). It lived in `CHIEF_PROFILE.user_message`
+    # and reached the migrated runtime through an `extra_instructions()` override — a paragraph no
+    # project could edit, in a file no project can see.
+    #
+    # It also enumerated the output's fields, and had drifted: it asked for `architectureMdUpdate`,
+    # which `ChiefStructuredOnly` (what a `base-agent` chief emits) does not have, while omitting
+    # `openQuestions` and the three cross-cutting contracts, which it does. Naming fields in prose
+    # duplicates the schema and can only drift one way. The FIELD CONTRACT now rides on the schema
+    # — `_ARCH_MD_DESC` describes the prose field on the path that still has it, and is simply
+    # absent on the path that does not — so this says what the job IS, not what the shape is.
     role: "Chief architect and design reviewer"
     goal: "Reconcile the domain, data, and application designs into a single coherent architecture. Resolve conflicts, enforce stack compliance, ensure completeness."
     llm:
@@ -1442,6 +1479,8 @@ agents:
       - searchFiles
     prompt_extensions:
       - "Save the items of one list together: several save_ calls in the same response, one call per item. Go on to the next list in the next response, and finish when none remain."
+    reference_paths:
+      - docs/DOMAIN.md
     profile: chief-architect
     # 🔴 THE PROMPT TEXT, FROM THE TEMPLATE (2026-11-18). It lived in the platform's Python
     # `AppendProfile` and reached the prompt only because the legacy dispatch fell back to it.
